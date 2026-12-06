@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Explore – FOUND</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container">
+      <h1 class="logo">FOUND</h1>
+      <nav class="nav">
+        <ul>
+          <li><a href="index.html">Home</a></li>
+          <li><a href="#">Explore</a></li>
+          <li><a href="#how-it-works">How it works</a></li>
+          <li><a href="#guidelines">Guidelines</a></li>
+          <li><a href="#sign-in">Sign in</a></li>
+          <li><a class="cta-primary" href="report.html">Report an item</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="explore-hero" style="padding: var(--space-xxl) 0; background-color: var(--color-warm-ivory);">
+      <div class="container">
+        <h2 class="section-title">Explore items</h2>
+        <p class="section-subtitle">Search and filter lost and found listings across campus.</p>
+        <form class="search-form" style="display:flex;flex-wrap:wrap;gap:var(--space-sm);margin-top:var(--space-md);">
+          <input type="text" placeholder="Search items…" style="flex:1 1 200px;padding:var(--space-sm);border:1px solid var(--color-soft-stone);border-radius:var(--radius-sm);font-family:var(--font-sans);" />
+          <select style="padding:var(--space-sm);border:1px solid var(--color-soft-stone);border-radius:var(--radius-sm);font-family:var(--font-sans);">
+            <option>All statuses</option>
+            <option>Lost</option>
+            <option>Found</option>
+          </select>
+          <select style="padding:var(--space-sm);border:1px solid var(--color-soft-stone);border-radius:var(--radius-sm);font-family:var(--font-sans);">
+            <option>All categories</option>
+            <option>Electronics</option>
+            <option>Keys &amp; accessories</option>
+            <option>Books &amp; stationery</option>
+            <option>ID cards</option>
+            <option>Bottles &amp; essentials</option>
+          </select>
+          <button type="submit" class="btn btn-primary">Search</button>
+        </form>
+      </div>
+    </section>
+
+    <section class="found-list" style="padding: var(--space-xxl) 0;">
+      <div class="container">
+        <h3 class="section-title">Results</h3>
+        <div class="found-list">
+          <!-- Placeholder items -->
+          <article class="found-item">
+            <img src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTIwIiBoZWlnaHQ9IjgwIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjxyZWN0IHdpZHRoPSIxMjAiIGhlaWdodD0iODAiIGZpbGw9IiM3Nzc1NzUiIC8+PC9zdmc+" alt="Earbuds" />
+            <h4>White earbuds</h4>
+            <p class="location">Library – 2026‑11‑15</p>
+          </article>
+          <article class="found-item">
+            <img src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTIwIiBoZWlnaHQ9IjgwIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjxyZWN0IHdpZHRoPSIxMjAiIGhlaWdodD0iODAiIGZpbGw9IiM2YjYyNjIiIC8+PC9zdmc+" alt="Keyring" />
+            <h4>Silver keyring</h4>
+            <p class="location">Hostel block B – 2026‑11‑14</p>
+          </article>
+          <article class="found-item">
+            <img src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTIwIiBoZWlnaHQ9IjgwIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjxyZWN0IHdpZHRoPSIxMjAiIGhlaWdodD0iODAiIGZpbGw9IiM4ODg4ODgiIC8+PC9zdmc+" alt="Notebook" />
+            <h4>Spiral notebook</h4>
+            <p class="location">Cafeteria – 2026‑11‑13</p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>© 2026 FOUND – RNSIT Campus</p>
+    </div>
+  </footer>
+</body>
+</html>

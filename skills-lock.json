@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "skills": {
+    "design-taste-frontend": {
+      "source": "Leonxlnx/taste-skill",
+      "commit": "f6b76575f949707b4e3c37cd86cb44b0b98643e8",
+      "sourceType": "github",
+      "skillPath": "skills/taste-skill/SKILL.md",
+      "computedHash": "b10eab0a9684cd09cf34c31ef04a3bf530a5f4404422f9c520d42372d670c7fc"
+    },
+    "emilkowalski-motion": {
+      "source": "nexu-io/open-design",
+      "commit": "07258801b9e4ae80553816bb1606af7aa9a63dff",
+      "sourceType": "github",
+      "skillPath": "skills/emilkowalski-motion/SKILL.md",
+      "computedHash": "3a78f9b66dd9e95a592e24000185dff1c15ea5e1ae512e5f14ac3c76d3469d68"
+    }
+  }
+}
