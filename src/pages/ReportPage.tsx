@@ -1,0 +1,469 @@
+import { useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { QRCodeSVG } from "qrcode.react";
+import {
+  CheckCircle2,
+  ImagePlus,
+  Lock,
+  Sparkles,
+} from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { useFound } from "@/context/FoundContext";
+import { computePotentialMatches } from "@/lib/matching";
+import {
+  CAMPUS_ZONES,
+  ITEM_CATEGORIES,
+  type CampusZone,
+  type ItemCategory,
+  type ItemReport,
+  type ReportType,
+} from "@/types/found";
+
+export default function ReportPage() {
+  const [searchParams] = useSearchParams();
+  const { createReport, items } = useFound();
+
+  const initialType: ReportType =
+    searchParams.get("type") === "lost" ? "lost" : "found";
+  const initialZoneParam = searchParams.get("zone") as CampusZone | null;
+  const initialZone: CampusZone =
+    initialZoneParam && CAMPUS_ZONES.includes(initialZoneParam)
+      ? initialZoneParam
+      : "Central Library";
+  const initialTag = searchParams.get("tag") || "";
+
+  const [type, setType] = useState<ReportType>(initialType);
+  const [title, setTitle] = useState(initialTag);
+  const [category, setCategory] = useState<ItemCategory>("Electronics");
+  const [color, setColor] = useState("Black");
+  const [description, setDescription] = useState("");
+  const [location, setLocation] = useState<CampusZone>(initialZone);
+  const [locationDetail, setLocationDetail] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [time, setTime] = useState("10:30");
+  const [privateDetails, setPrivateDetails] = useState("");
+  const [custodianHolder, setCustodianHolder] = useState(
+    "Main Gate Security Office"
+  );
+  const [photoUrl, setPhotoUrl] = useState<string | undefined>(undefined);
+
+  const [submitted, setSubmitted] = useState<ItemReport | null>(null);
+
+  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") setPhotoUrl(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const created = createReport({
+      type,
+      title,
+      category,
+      color,
+      description,
+      location,
+      locationDetail: locationDetail || "General Area",
+      date,
+      time,
+      privateDetails,
+      photoUrl,
+      custodianHolder: type === "found" ? custodianHolder : "Owner Seeking Item",
+    });
+    setSubmitted(created);
+  };
+
+  if (submitted) {
+    const matches = computePotentialMatches(submitted, items);
+    const trackingUrl = `${window.location.origin}/explore`;
+
+    return (
+      <div className="min-h-screen forest-ledger-bg py-16">
+        <div className="mx-auto max-w-2xl px-6">
+          <div className="cream-paper-surface rounded-2xl border border-[#E5DCC9] p-8 text-[#142620] shadow-2xl">
+            <div className="flex items-center justify-between">
+              <Badge variant="forest">{submitted.id}</Badge>
+              <span className="flex items-center gap-1.5 font-mono-code text-xs text-[#27463C]">
+                <CheckCircle2 className="size-4 text-[#D66B4F]" />
+                Logged &amp; Audited
+              </span>
+            </div>
+
+            <h1 className="mt-4 font-editorial text-4xl font-semibold">
+              Report Recorded.
+            </h1>
+            <p className="mt-2 text-sm text-[#27463C]">
+              Your {submitted.type} report for{" "}
+              <span className="font-semibold">{submitted.title}</span> is now
+              live on the campus ledger. Private ownership proof remains sealed.
+            </p>
+
+            <div className="mt-6 flex flex-col items-center gap-5 rounded-xl border border-[#142620]/15 bg-[#FAF7F0] p-6 sm:flex-row">
+              <QRCodeSVG
+                value={trackingUrl}
+                size={112}
+                bgColor="#FAF7F0"
+                fgColor="#142620"
+              />
+              <div className="text-xs text-[#27463C] space-y-1">
+                <p className="font-mono-code text-[11px] uppercase tracking-wider text-[#B8543A]">
+                  Campus Reference Receipt
+                </p>
+                <p>
+                  <strong>Zone:</strong> {submitted.location} (
+                  {submitted.locationDetail})
+                </p>
+                <p>
+                  <strong>Status:</strong> {submitted.status}
+                </p>
+                <p>
+                  <strong>Custodian / Holder:</strong> {submitted.custodianHolder}
+                </p>
+              </div>
+            </div>
+
+            {matches.length > 0 && (
+              <div className="mt-6 rounded-xl border border-[#D66B4F]/40 bg-[#142620] p-5 text-[#F3EDE0]">
+                <p className="flex items-center gap-1.5 font-mono-code text-xs uppercase tracking-wider text-[#E78368]">
+                  <Sparkles className="size-3.5" />
+                  {matches.length} Potential Match Suggestion(s) Found
+                </p>
+                <p className="mt-1 text-xs text-[#B4BFB0]">
+                  Rule-based matches are suggestions only—ownership must be
+                  verified through the claim desk.
+                </p>
+                <div className="mt-3 space-y-2">
+                  {matches.slice(0, 2).map((m) => (
+                    <div
+                      key={m.candidate.id}
+                      className="rounded-lg border border-[#F3EDE0]/14 bg-[#1A3028] p-3 text-xs"
+                    >
+                      <div className="flex justify-between font-medium">
+                        <span>
+                          {m.candidate.id} · {m.candidate.title}
+                        </span>
+                        <span className="font-mono-code text-[#E78368]">
+                          {m.confidence}%
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-[#9AA896]">
+                        {m.reasons.join(" · ")}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="mt-7 flex flex-wrap gap-3">
+              <Link to="/explore">
+                <Button variant="forest">View Campus Directory</Button>
+              </Link>
+              <Link to="/dashboard">
+                <Button variant="outlineDark">Go to My Dashboard</Button>
+              </Link>
+              <Button
+                variant="outlineDark"
+                onClick={() => {
+                  setSubmitted(null);
+                  setTitle("");
+                  setDescription("");
+                  setPrivateDetails("");
+                  setPhotoUrl(undefined);
+                }}
+              >
+                File Another Report
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen forest-ledger-bg py-12">
+      <div className="mx-auto max-w-3xl px-6">
+        <p className="font-mono-code text-xs uppercase tracking-[0.22em] text-[#E78368]">
+          Structured Campus Reporting
+        </p>
+        <h1 className="mt-1 font-editorial text-4xl font-semibold text-[#F3EDE0] sm:text-5xl">
+          Report a Lost or Found Item
+        </h1>
+        <p className="mt-2 text-sm text-[#B4BFB0]">
+          Separate public details from private verification proof so only the
+          real owner can claim a recovered item.
+        </p>
+
+        {initialTag && (
+          <div className="mt-4 rounded-xl border border-[#E78368]/35 bg-[#E78368]/10 px-4 py-3 text-xs text-[#F5C3B4]">
+            Pre-filled from scanned QR tag: <strong>{initialTag}</strong> (
+            {initialZone})
+          </div>
+        )}
+
+        <form
+          onSubmit={handleSubmit}
+          className="mt-8 space-y-6 rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-6 sm:p-8"
+        >
+          {/* Separate Lost / Found Flow Toggle */}
+          <div>
+            <span className="mb-2 block font-mono-code text-xs uppercase tracking-wider text-[#9AA896]">
+              Report Type
+            </span>
+            <div className="grid grid-cols-2 gap-3">
+              {(["found", "lost"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setType(mode)}
+                  className={`rounded-xl border px-4 py-3 text-left transition-all cursor-pointer ${
+                    type === mode
+                      ? "border-[#E78368] bg-[#E78368] text-[#12231D]"
+                      : "border-[#F3EDE0]/16 bg-[#0E1D18]/70 text-[#F3EDE0] hover:border-[#F3EDE0]/35"
+                  }`}
+                >
+                  <p className="font-semibold capitalize">
+                    I {mode} an item
+                  </p>
+                  <p
+                    className={`mt-0.5 text-xs ${
+                      type === mode ? "text-[#12231D]/80" : "text-[#9AA896]"
+                    }`}
+                  >
+                    {mode === "found"
+                      ? "Log a found belonging for owner verification"
+                      : "Search & alert the campus matching engine"}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="rep-title"
+                className="mb-1.5 block font-mono-code text-xs uppercase tracking-wider text-[#F3EDE0]"
+              >
+                Item Title *
+              </label>
+              <Input
+                id="rep-title"
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g., Matte Black Wireless Earbuds"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="rep-category"
+                className="mb-1.5 block font-mono-code text-xs uppercase tracking-wider text-[#F3EDE0]"
+              >
+                Category *
+              </label>
+              <select
+                id="rep-category"
+                value={category}
+                onChange={(e) => setCategory(e.target.value as ItemCategory)}
+                className="h-10 w-full rounded-lg border border-[#F3EDE0]/18 bg-[#0E1D18]/80 px-3 text-sm text-[#F3EDE0]"
+              >
+                {ITEM_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div>
+              <label
+                htmlFor="rep-color"
+                className="mb-1.5 block font-mono-code text-xs uppercase tracking-wider text-[#F3EDE0]"
+              >
+                Primary Color *
+              </label>
+              <Input
+                id="rep-color"
+                required
+                value={color}
+                onChange={(e) => setColor(e.target.value)}
+                placeholder="e.g., Black, Silver, Blue"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="rep-date"
+                className="mb-1.5 block font-mono-code text-xs uppercase tracking-wider text-[#F3EDE0]"
+              >
+                Date *
+              </label>
+              <Input
+                id="rep-date"
+                type="date"
+                required
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="rep-time"
+                className="mb-1.5 block font-mono-code text-xs uppercase tracking-wider text-[#F3EDE0]"
+              >
+                Approximate Time *
+              </label>
+              <Input
+                id="rep-time"
+                type="time"
+                required
+                value={time}
+                onChange={(e) => setTime(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="rep-location"
+                className="mb-1.5 block font-mono-code text-xs uppercase tracking-wider text-[#F3EDE0]"
+              >
+                Campus Zone *
+              </label>
+              <select
+                id="rep-location"
+                value={location}
+                onChange={(e) => setLocation(e.target.value as CampusZone)}
+                className="h-10 w-full rounded-lg border border-[#F3EDE0]/18 bg-[#0E1D18]/80 px-3 text-sm text-[#F3EDE0]"
+              >
+                {CAMPUS_ZONES.map((z) => (
+                  <option key={z} value={z}>
+                    {z}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="rep-loc-detail"
+                className="mb-1.5 block font-mono-code text-xs uppercase tracking-wider text-[#F3EDE0]"
+              >
+                Specific Spot
+              </label>
+              <Input
+                id="rep-loc-detail"
+                value={locationDetail}
+                onChange={(e) => setLocationDetail(e.target.value)}
+                placeholder="e.g., 2nd Floor Bay 4, Room 302"
+              />
+            </div>
+          </div>
+
+          {type === "found" && (
+            <div>
+              <label
+                htmlFor="rep-custodian"
+                className="mb-1.5 block font-mono-code text-xs uppercase tracking-wider text-[#F3EDE0]"
+              >
+                Current Custodian / Handover Desk
+              </label>
+              <Input
+                id="rep-custodian"
+                value={custodianHolder}
+                onChange={(e) => setCustodianHolder(e.target.value)}
+                placeholder="e.g., Main Gate Security Office, Library Desk"
+              />
+            </div>
+          )}
+
+          <div>
+            <label
+              htmlFor="rep-desc"
+              className="mb-1.5 block font-mono-code text-xs uppercase tracking-wider text-[#F3EDE0]"
+            >
+              Public Description *
+            </label>
+            <Textarea
+              id="rep-desc"
+              required
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="General appearance safe to show publicly (avoid writing unique serial numbers or secrets here)."
+            />
+          </div>
+
+          {/* Sealed Private Details */}
+          <div className="rounded-xl border border-[#E78368]/30 bg-[#0E1D18]/85 p-4">
+            <label
+              htmlFor="rep-private"
+              className="flex items-center gap-2 font-mono-code text-xs uppercase tracking-wider text-[#E78368]"
+            >
+              <Lock className="size-3.5" />
+              Sealed Private Ownership Proof *
+            </label>
+            <p className="mt-1 text-xs text-[#9AA896]">
+              Never published on Explore. Used solely by RNSIT custodians to
+              verify ownership claims.
+            </p>
+            <Textarea
+              id="rep-private"
+              required
+              className="mt-3"
+              value={privateDetails}
+              onChange={(e) => setPrivateDetails(e.target.value)}
+              placeholder="e.g., Sticker inside lid, engraving, wallpaper description, contents inside pocket..."
+            />
+          </div>
+
+          {/* Optional Photo Upload */}
+          <div>
+            <label
+              htmlFor="rep-photo"
+              className="mb-1.5 flex items-center gap-2 font-mono-code text-xs uppercase tracking-wider text-[#F3EDE0]"
+            >
+              <ImagePlus className="size-3.5 text-[#E78368]" />
+              Item Photo (Optional — avoid showing private ID numbers)
+            </label>
+            <input
+              id="rep-photo"
+              type="file"
+              accept="image/*"
+              onChange={handlePhotoChange}
+              className="block w-full text-xs text-[#B4BFB0] file:mr-4 file:rounded-lg file:border-0 file:bg-[#F3EDE0] file:px-4 file:py-2 file:text-xs file:font-semibold file:text-[#142620] hover:file:bg-[#FAF7F0] cursor-pointer"
+            />
+            {photoUrl && (
+              <img
+                src={photoUrl}
+                alt="Uploaded item preview"
+                className="mt-3 h-36 rounded-xl border border-[#F3EDE0]/15 object-cover"
+              />
+            )}
+          </div>
+
+          <div className="flex justify-end pt-2">
+            <Button type="submit" size="lg">
+              Submit {type === "found" ? "Found" : "Lost"} Report
+            </Button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
