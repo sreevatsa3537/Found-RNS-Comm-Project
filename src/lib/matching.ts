@@ -1,4 +1,11 @@
-import type { ItemReport, MatchSuggestion } from "@/types/found";
+import type {
+  CampusZone,
+  DuplicateCandidate,
+  ItemCategory,
+  ItemReport,
+  MatchSuggestion,
+  ReportType,
+} from "@/types/found";
 
 const STOP_WORDS = new Set([
   "the",
@@ -116,4 +123,93 @@ export function computePotentialMatches(
   }
 
   return suggestions.sort((a, b) => b.confidence - a.confidence);
+}
+
+/**
+ * Duplicate report detection (PRODUCT.md Phase 2).
+ * Flags active reports of the SAME report type that strongly resemble a draft
+ * being filed so students/custodians avoid fragmenting claims across duplicates.
+ */
+export function detectPotentialDuplicates(
+  draft: {
+    type: ReportType;
+    title: string;
+    category: ItemCategory;
+    description: string;
+    color: string;
+    location: CampusZone;
+    date: string;
+  },
+  allItems: ItemReport[],
+  minSimilarity = 48
+): DuplicateCandidate[] {
+  const draftTokens = tokenize(`${draft.title} ${draft.description}`);
+  if (draft.title.trim().length < 3 || draftTokens.size === 0) {
+    return [];
+  }
+
+  const sameTypeActive = allItems.filter(
+    (item) =>
+      item.type === draft.type &&
+      item.status !== "Returned" &&
+      item.status !== "Closed/Withdrawn"
+  );
+
+  const results: DuplicateCandidate[] = [];
+
+  for (const candidate of sameTypeActive) {
+    let score = 0;
+    const reasons: string[] = [];
+
+    const candTokens = tokenize(`${candidate.title} ${candidate.description}`);
+    const overlap = [...draftTokens].filter((t) => candTokens.has(t));
+
+    if (overlap.length === 0) continue;
+
+    // Keyword similarity (up to 45 pts)
+    const unionSize = new Set([...draftTokens, ...candTokens]).size;
+    const jaccard = unionSize > 0 ? overlap.length / unionSize : 0;
+    const kwScore = Math.min(45, Math.round(jaccard * 55) + overlap.length * 6);
+    score += kwScore;
+    reasons.push(`Shared terms: ${overlap.slice(0, 3).join(", ")}`);
+
+    // Same category (20 pts)
+    if (candidate.category === draft.category) {
+      score += 20;
+      reasons.push(`Same category (${candidate.category})`);
+    }
+
+    // Same campus zone (15 pts)
+    if (candidate.location === draft.location) {
+      score += 15;
+      reasons.push(`Same zone (${candidate.location})`);
+    }
+
+    // Same color (10 pts)
+    if (
+      draft.color &&
+      candidate.color &&
+      draft.color.trim().toLowerCase() === candidate.color.trim().toLowerCase()
+    ) {
+      score += 10;
+      reasons.push(`Color: ${candidate.color}`);
+    }
+
+    // Recent date overlap (10 pts)
+    const diffDays = dayDifference(draft.date, candidate.date);
+    if (diffDays <= 3) {
+      score += 10;
+      reasons.push(diffDays === 0 ? "Same day" : `Within ${diffDays}d`);
+    }
+
+    if (score >= minSimilarity) {
+      results.push({
+        candidate,
+        similarity: Math.min(99, score),
+        reasons,
+      });
+    }
+  }
+
+  return results.sort((a, b) => b.similarity - a.similarity).slice(0, 3);
 }

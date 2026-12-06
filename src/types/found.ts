@@ -120,6 +120,7 @@ export interface AuditEntry {
     | "REPORT_UPDATED"
     | "REPORT_WITHDRAWN"
     | "REPORT_FLAGGED"
+    | "REPORT_FLAG_CLEARED"
     | "CLAIM_SUBMITTED"
     | "CLAIM_UNDER_VERIFICATION"
     | "CLAIM_APPROVED_FOR_HANDOVER"
@@ -142,5 +143,11 @@ export interface NotificationItem {
 export interface MatchSuggestion {
   candidate: ItemReport;
   confidence: number; // 0-100
+  reasons: string[];
+}
+
+export interface DuplicateCandidate {
+  candidate: ItemReport;
+  similarity: number; // 0-100
   reasons: string[];
 }

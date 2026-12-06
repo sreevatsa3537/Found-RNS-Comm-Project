@@ -115,3 +115,41 @@
     scroll-behavior: auto;
   }
 }
+
+/* Print Stylesheets for QR Belonging Tags, Drop-Point Posters & Receipts */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #142620 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .forest-ledger-bg,
+  .forest-deep-band {
+    background: #ffffff !important;
+    background-image: none !important;
+  }
+
+  .print-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    box-shadow: none !important;
+    border-color: #142620 !important;
+  }
+
+  .print-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 14px !important;
+  }
+}

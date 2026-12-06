@@ -2,7 +2,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
 
 /**
- * SmokeType — Headline that condenses out of drifting smoke, letter by letter.
+ * SmokeType — Headline that condenses out of drifting atmospheric smoke, letter by letter.
  * Configured for React Bits Pro (`@reactbits-starter/smoke-type-tw`):
  * Run `npx shadcn@latest add @reactbits-starter/smoke-type-tw` with your
  * REACTBITS_LICENSE_KEY to swap in the upstream Pro registry build directly.
@@ -24,63 +24,85 @@ export default function SmokeType({
   let globalCharIndex = 0;
 
   return (
-    <h2 className={cn("relative inline-block leading-tight", className)} aria-label={text}>
-      {words.map((word, wIdx) => {
-        const letters = Array.from(word);
-        return (
-          <span
-            key={`word-${wIdx}`}
-            className="inline-block whitespace-nowrap mr-[0.26em]"
-            aria-hidden="true"
-          >
-            {letters.map((char, cIdx) => {
-              const idx = globalCharIndex++;
-              const driftX = ((idx % 5) - 2) * 7;
-              const driftY = -18 - (idx % 3) * 8;
-              const driftRotate = ((idx % 7) - 3) * 2.5;
+    <div className="relative inline-block">
+      {/* Subtle cream-and-sage atmospheric vapor wisps that dissipate as type condenses */}
+      {!prefersReducedMotion && (
+        <motion.div
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-x-10 -inset-y-6 -z-10 rounded-full"
+          style={{
+            background:
+              "radial-gradient(ellipse at 32% 50%, rgba(243,237,224,0.12), transparent 60%), radial-gradient(ellipse at 68% 45%, rgba(231,131,104,0.10), transparent 58%)",
+            filter: "blur(26px)",
+          }}
+          initial={{ opacity: 0.9, scale: 1.12, y: 12 }}
+          whileInView={{ opacity: 0.14, scale: 1, y: -14 }}
+          viewport={{ once: true, amount: 0.4 }}
+          transition={{ duration: 1.9, ease: [0.22, 1, 0.36, 1] }}
+        />
+      )}
 
-              if (prefersReducedMotion) {
+      <h2
+        className={cn("relative inline-block leading-tight", className)}
+        aria-label={text}
+      >
+        {words.map((word, wIdx) => {
+          const letters = Array.from(word);
+          return (
+            <span
+              key={`word-${wIdx}`}
+              className="inline-block whitespace-nowrap mr-[0.26em]"
+              aria-hidden="true"
+            >
+              {letters.map((char, cIdx) => {
+                const idx = globalCharIndex++;
+                const driftX = ((idx % 5) - 2) * 9;
+                const driftY = -22 - (idx % 3) * 9;
+                const driftRotate = ((idx % 7) - 3) * 3;
+
+                if (prefersReducedMotion) {
+                  return (
+                    <span key={`c-${wIdx}-${cIdx}`} className="inline-block">
+                      {char}
+                    </span>
+                  );
+                }
+
                 return (
-                  <span key={`c-${wIdx}-${cIdx}`} className="inline-block">
+                  <motion.span
+                    key={`c-${wIdx}-${cIdx}`}
+                    className="inline-block will-change-transform"
+                    initial={{
+                      opacity: 0,
+                      x: driftX,
+                      y: driftY,
+                      rotate: driftRotate,
+                      scale: 1.42,
+                      filter: "blur(18px)",
+                    }}
+                    whileInView={{
+                      opacity: 1,
+                      x: 0,
+                      y: 0,
+                      rotate: 0,
+                      scale: 1,
+                      filter: "blur(0px)",
+                    }}
+                    viewport={{ once: true, amount: 0.4 }}
+                    transition={{
+                      duration: 0.92,
+                      delay: idx * stagger,
+                      ease: [0.22, 1, 0.36, 1],
+                    }}
+                  >
                     {char}
-                  </span>
+                  </motion.span>
                 );
-              }
-
-              return (
-                <motion.span
-                  key={`c-${wIdx}-${cIdx}`}
-                  className="inline-block will-change-transform"
-                  initial={{
-                    opacity: 0,
-                    x: driftX,
-                    y: driftY,
-                    rotate: driftRotate,
-                    scale: 1.35,
-                    filter: "blur(14px)",
-                  }}
-                  whileInView={{
-                    opacity: 1,
-                    x: 0,
-                    y: 0,
-                    rotate: 0,
-                    scale: 1,
-                    filter: "blur(0px)",
-                  }}
-                  viewport={{ once: true, amount: 0.45 }}
-                  transition={{
-                    duration: 0.85,
-                    delay: idx * stagger,
-                    ease: [0.22, 1, 0.36, 1],
-                  }}
-                >
-                  {char}
-                </motion.span>
-              );
-            })}
-          </span>
-        );
-      })}
-    </h2>
+              })}
+            </span>
+          );
+        })}
+      </h2>
+    </div>
   );
 }

@@ -14,7 +14,7 @@ interface ElasticLetteringProps {
   maxStretch?: number;
 }
 
-interface Offset {
+interface Vec2 {
   x: number;
   y: number;
 }
@@ -22,12 +22,19 @@ interface Offset {
 export default function ElasticLettering({
   text,
   className,
-  maxStretch = 78,
+  maxStretch = 88,
 }: ElasticLetteringProps) {
   const prefersReducedMotion = useReducedMotion();
   const [dragIndex, setDragIndex] = useState<number | null>(null);
-  const [dragOffset, setDragOffset] = useState<Offset>({ x: 0, y: 0 });
-  const originRef = useRef<Offset>({ x: 0, y: 0 });
+  const [dragOffset, setDragOffset] = useState<Vec2>({ x: 0, y: 0 });
+  const [flingVelocity, setFlingVelocity] = useState<Vec2>({ x: 0, y: 0 });
+
+  const originRef = useRef<Vec2>({ x: 0, y: 0 });
+  const lastMoveRef = useRef<{ x: number; y: number; time: number }>({
+    x: 0,
+    y: 0,
+    time: 0,
+  });
 
   const chars = Array.from(text);
 
@@ -41,26 +48,45 @@ export default function ElasticLettering({
     if (prefersReducedMotion) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     originRef.current = { x: e.clientX, y: e.clientY };
+    lastMoveRef.current = { x: e.clientX, y: e.clientY, time: performance.now() };
+    setFlingVelocity({ x: 0, y: 0 });
     setDragIndex(index);
     setDragOffset({ x: 0, y: 0 });
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLSpanElement>) => {
     if (dragIndex === null || prefersReducedMotion) return;
-    const dx = clamp(e.clientX - originRef.current.x, maxStretch);
-    const dy = clamp(e.clientY - originRef.current.y, maxStretch);
+    const now = performance.now();
+    const dt = Math.max(8, now - lastMoveRef.current.time);
+    const vx = ((e.clientX - lastMoveRef.current.x) / dt) * 180;
+    const vy = ((e.clientY - lastMoveRef.current.y) / dt) * 180;
+    lastMoveRef.current = { x: e.clientX, y: e.clientY, time: now };
+
+    // Rubber-band resistance curve
+    const rawX = e.clientX - originRef.current.x;
+    const rawY = e.clientY - originRef.current.y;
+    const dx = clamp(rawX * 0.88, maxStretch);
+    const dy = clamp(rawY * 0.88, maxStretch);
+
+    setFlingVelocity({
+      x: clamp(vx, 320),
+      y: clamp(vy, 320),
+    });
     setDragOffset({ x: dx, y: dy });
   };
 
   const handlePointerUp = () => {
+    if (dragIndex === null) return;
     setDragIndex(null);
     setDragOffset({ x: 0, y: 0 });
   };
 
+  const stretchMagnitude = Math.hypot(dragOffset.x, dragOffset.y);
+
   return (
     <div
       className={cn(
-        "inline-flex flex-wrap justify-center select-none touch-none",
+        "relative inline-flex flex-wrap justify-center select-none touch-none",
         className
       )}
       aria-label={text}
@@ -77,16 +103,20 @@ export default function ElasticLettering({
         let x = 0;
         let y = 0;
         let rotate = 0;
+        let scaleX = 1;
         let scaleY = 1;
+        let skewX = 0;
 
         if (dragIndex !== null && !prefersReducedMotion) {
           const dist = Math.abs(i - dragIndex);
-          // Smooth elastic band falloff across neighboring letters
-          const influence = Math.exp(-(dist * dist) / 7.5);
+          // Smooth elastic-band Gaussian falloff across neighboring letters
+          const influence = Math.exp(-(dist * dist) / 8.5);
           x = dragOffset.x * influence;
           y = dragOffset.y * influence;
-          rotate = (dragOffset.x / maxStretch) * 14 * influence;
-          scaleY = 1 + (Math.abs(dragOffset.y) / maxStretch) * 0.22 * influence;
+          rotate = (dragOffset.x / maxStretch) * 15 * influence;
+          skewX = -(dragOffset.x / maxStretch) * 10 * influence;
+          scaleY = 1 + (Math.abs(dragOffset.y) / maxStretch) * 0.26 * influence;
+          scaleX = 1 + (Math.abs(dragOffset.x) / maxStretch) * 0.14 * influence;
         }
 
         const isActive = dragIndex === i;
@@ -98,28 +128,39 @@ export default function ElasticLettering({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            animate={{ x, y, rotate, scaleY }}
+            animate={{ x, y, rotate, scaleX, scaleY, skewX }}
             transition={
               dragIndex !== null
-                ? { type: "tween", duration: 0.04 }
+                ? { type: "tween", duration: 0.035 }
                 : {
                     type: "spring",
-                    stiffness: 420,
-                    damping: 13,
-                    mass: 0.75,
+                    stiffness: 350,
+                    damping: 11,
+                    mass: 0.85,
+                    velocity:
+                      Math.hypot(flingVelocity.x, flingVelocity.y) > 20
+                        ? flingVelocity.x * 0.6
+                        : 0,
                   }
             }
             whileHover={
               prefersReducedMotion
                 ? undefined
-                : { y: -4, color: "#E78368", transition: { duration: 0.15 } }
+                : { y: -5, color: "#E78368", transition: { duration: 0.16 } }
             }
             className={cn(
-              "inline-block cursor-grab active:cursor-grabbing will-change-transform",
+              "relative inline-block cursor-grab active:cursor-grabbing will-change-transform",
               isActive && "text-[#E78368]"
             )}
           >
             {char}
+            {/* Subtle warm coral elastic tension filament while actively stretched */}
+            {isActive && stretchMagnitude > 10 && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 bottom-0 h-1 w-1 -translate-x-1/2 rounded-full bg-[#E78368]/70"
+              />
+            )}
           </motion.span>
         );
       })}
