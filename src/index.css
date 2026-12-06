@@ -46,7 +46,7 @@
   }
 
   html {
-    scroll-behavior: smooth;
+    scroll-behavior: auto;
     background-color: var(--forest-900);
     color: var(--cream-100);
     font-family: "DM Sans", system-ui, -apple-system, sans-serif;

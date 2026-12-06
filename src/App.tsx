@@ -4,6 +4,7 @@ import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { ClickSpark } from "@/components/ClickSpark";
 import { ScrollToTop } from "@/components/ScrollToTop";
+import { SmoothScroll } from "@/components/SmoothScroll";
 import LandingPage from "@/pages/LandingPage";
 import ExplorePage from "@/pages/ExplorePage";
 import ReportPage from "@/pages/ReportPage";
@@ -18,6 +19,7 @@ export default function App() {
     <BrowserRouter>
       <FoundProvider>
         <ScrollToTop />
+        <SmoothScroll />
         <ClickSpark>
           <div className="flex min-h-screen flex-col bg-[#142620] text-[#F3EDE0]">
             <Navbar />
