@@ -1,0 +1,117 @@
+@import "tailwindcss";
+
+:root {
+  /* Core Archival Palette — Forest Ground, Cream Paper, Terracotta Coral */
+  --forest-950: #0e1d18;
+  --forest-900: #142620;
+  --forest-850: #182e26;
+  --forest-800: #1d352d;
+  --forest-700: #27463c;
+  --sage-400: #9aa896;
+  --sage-300: #b4bfb0;
+  --cream-50: #faf7f0;
+  --cream-100: #f3ede0;
+  --cream-200: #e5dcc9;
+  --coral-400: #ee967e;
+  --coral-500: #e78368;
+  --coral-600: #d66b4f;
+  --coral-700: #b8543a;
+
+  /* shadcn/ui semantic design tokens */
+  --background: #142620;
+  --foreground: #f3ede0;
+  --card: #1a3028;
+  --card-foreground: #f3ede0;
+  --popover: #182d26;
+  --popover-foreground: #f3ede0;
+  --primary: #e78368;
+  --primary-foreground: #12231d;
+  --secondary: #f3ede0;
+  --secondary-foreground: #142620;
+  --muted: #1e382f;
+  --muted-foreground: #b4bfb0;
+  --accent: #244137;
+  --accent-foreground: #f3ede0;
+  --destructive: #c94c3a;
+  --destructive-foreground: #faf7f0;
+  --border: rgba(243, 237, 224, 0.14);
+  --input: rgba(243, 237, 224, 0.18);
+  --ring: #e78368;
+  --radius: 0.5rem;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--forest-900);
+    color: var(--cream-100);
+    font-family: "DM Sans", system-ui, -apple-system, sans-serif;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--forest-900);
+    color: var(--cream-100);
+    overflow-x: hidden;
+  }
+
+  ::selection {
+    background-color: #e78368;
+    color: #12231d;
+  }
+
+  .font-editorial {
+    font-family: "Cormorant Garamond", Georgia, serif;
+  }
+
+  .font-script {
+    font-family: "Pinyon Script", cursive;
+  }
+
+  .font-mono-code {
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+  }
+}
+
+/* Tactile Forest Architectural Grid + Warm Paper Wash (Zero Video, Zero Neon) */
+.forest-ledger-bg {
+  background-color: var(--forest-900);
+  background-image:
+    radial-gradient(circle at 14% 12%, rgba(231, 131, 104, 0.085), transparent 44%),
+    radial-gradient(circle at 86% 76%, rgba(243, 237, 224, 0.055), transparent 48%),
+    linear-gradient(to right, rgba(243, 237, 224, 0.032) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(243, 237, 224, 0.032) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 72px 72px, 72px 72px;
+}
+
+/* Cream Archival Paper Surface */
+.cream-paper-surface {
+  background-color: var(--cream-100);
+  color: var(--forest-900);
+  background-image:
+    radial-gradient(rgba(20, 38, 32, 0.065) 1px, transparent 0),
+    linear-gradient(180deg, rgba(250, 247, 240, 0.65) 0%, rgba(243, 237, 224, 0.92) 100%);
+  background-size: 26px 26px, 100% 100%;
+}
+
+/* Subtle Botanical Crosshatch Band */
+.forest-deep-band {
+  background-color: var(--forest-950);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(243, 237, 224, 0.018),
+    rgba(243, 237, 224, 0.018) 1px,
+    transparent 1px,
+    transparent 18px
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
