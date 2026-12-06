@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { RotateCcw } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 /**
  * CursiveFoundHero — Massive coral cursive "Found" that writes itself smoothly
@@ -8,20 +9,30 @@ import { RotateCcw } from "lucide-react";
  * a slanted calligraphic ink-flow mask, subtle nib bead tracker, and hand-drawn
  * fountain-pen underline flourish).
  */
-export function CursiveFoundHero() {
+export function CursiveFoundHero({
+  align = "left",
+}: {
+  align?: "left" | "center";
+}) {
   const [replayKey, setReplayKey] = useState(0);
   const prefersReducedMotion = useReducedMotion();
 
   const writeDuration = 2.65;
+  const isCentered = align === "center";
 
   return (
-    <div className="relative inline-flex flex-col items-start select-none">
+    <div
+      className={cn(
+        "relative inline-flex flex-col select-none",
+        isCentered ? "items-center" : "items-start"
+      )}
+    >
       <h1 className="sr-only">Found — RNSIT Campus Lost &amp; Found</h1>
 
       <svg
         key={replayKey}
         viewBox="0 0 600 228"
-        className="w-[min(92vw,610px)] h-auto overflow-visible"
+        className="w-[min(92vw,660px)] h-auto overflow-visible"
         role="img"
         aria-label="Found written continuously in terracotta coral cursive calligraphy"
       >
