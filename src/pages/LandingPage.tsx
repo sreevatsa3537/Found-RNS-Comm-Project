@@ -12,7 +12,6 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import {
   Accordion,
   AccordionContent,
@@ -116,20 +115,20 @@ export default function LandingPage() {
       {/* Animated Architectural Topographic Contour Canvas (Zero Video, Zero Neon) */}
       <TopographicCanvas />
 
-      {/* HERO SECTION */}
-      <section className="mx-auto max-w-6xl px-6 pt-14 pb-24 md:pt-20 md:pb-32">
-        <div className="max-w-3xl">
+      {/* CENTERED HERO SECTION */}
+      <section className="mx-auto max-w-5xl px-6 pt-14 pb-24 text-center md:pt-20 md:pb-32">
+        <div className="flex flex-col items-center">
           <motion.p
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.45 }}
-            className="mb-4 font-mono-code text-xs uppercase tracking-[0.24em] text-[#9AA896]"
+            className="mb-3 font-mono-code text-xs uppercase tracking-[0.24em] text-[#9AA896]"
           >
             RNS Institute of Technology · Bengaluru · Campus Recovery Ledger
           </motion.p>
 
           {/* Massive Self-Writing Cursive Coral "Found" */}
-          <CursiveFoundHero />
+          <CursiveFoundHero align="center" />
 
           <motion.h2
             initial={{ opacity: 0, y: 18 }}
@@ -155,7 +154,7 @@ export default function LandingPage() {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.65, delay: 0.85 }}
-            className="mt-8 flex flex-wrap items-center gap-4"
+            className="mt-8 flex flex-wrap items-center justify-center gap-4"
           >
             <Magnet>
               <Link to="/explore">
@@ -180,9 +179,9 @@ export default function LandingPage() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ duration: 0.7, delay: 1.05 }}
-            className="mt-10 grid max-w-md grid-cols-3 gap-6 border-t border-[#F3EDE0]/12 pt-6"
+            className="mt-12 grid w-full max-w-lg grid-cols-3 gap-6 border-t border-[#F3EDE0]/12 pt-7"
           >
-            <div>
+            <div className="flex flex-col items-center">
               <p className="font-editorial text-3xl font-semibold text-[#E78368]">
                 <CountUp to={stats.activeFound} />
               </p>
@@ -190,7 +189,7 @@ export default function LandingPage() {
                 Waiting at Desks
               </p>
             </div>
-            <div>
+            <div className="flex flex-col items-center">
               <p className="font-editorial text-3xl font-semibold text-[#F3EDE0]">
                 <CountUp to={stats.activeClaims} />
               </p>
@@ -198,7 +197,7 @@ export default function LandingPage() {
                 Verified Claims
               </p>
             </div>
-            <div>
+            <div className="flex flex-col items-center">
               <p className="font-editorial text-3xl font-semibold text-[#F3EDE0]">
                 <CountUp to={stats.returned} />
               </p>
