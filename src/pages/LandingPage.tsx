@@ -8,7 +8,6 @@ import {
   MapPin,
   QrCode,
   Search,
-  ShieldCheck,
   Sparkles,
 } from "lucide-react";
 
@@ -99,14 +98,6 @@ export default function LandingPage() {
   const [qrTagName, setQrTagName] = useState("Laptop Sleeve · RNSIT");
   const [qrZone, setQrZone] = useState<string>("CSE Block");
 
-  const recentFound = useMemo(
-    () =>
-      items
-        .filter((i) => i.type === "found" && i.status !== "Closed/Withdrawn")
-        .slice(0, 3),
-    [items]
-  );
-
   const stats = useMemo(() => {
     const activeFound = items.filter(
       (i) => i.type === "found" && i.status !== "Returned" && i.status !== "Closed/Withdrawn"
@@ -127,158 +118,93 @@ export default function LandingPage() {
 
       {/* HERO SECTION */}
       <section className="mx-auto max-w-6xl px-6 pt-14 pb-24 md:pt-20 md:pb-32">
-        <div className="grid items-center gap-14 lg:grid-cols-12">
-          <div className="lg:col-span-7">
-            <motion.p
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45 }}
-              className="mb-4 font-mono-code text-xs uppercase tracking-[0.24em] text-[#9AA896]"
-            >
-              RNS Institute of Technology · Bengaluru · Campus Recovery Ledger
-            </motion.p>
-
-            {/* Massive Self-Writing Cursive Coral "Found" */}
-            <CursiveFoundHero />
-
-            <motion.h2
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.65, delay: 0.5 }}
-              className="mt-6 max-w-xl font-editorial text-3xl leading-[1.12] text-[#F3EDE0] sm:text-5xl"
-            >
-              Lost on campus? Let&apos;s bring it back with proof and care.
-            </motion.h2>
-
-            <motion.p
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.65, delay: 0.7 }}
-              className="mt-5 max-w-lg text-base leading-relaxed text-[#C4CEC0]"
-            >
-              One centralized, searchable system for RNSIT students, faculty,
-              and security desks—combining QR drop-point tags, rule-based match
-              suggestions, private ownership claims, and audited handovers.
-            </motion.p>
-
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.65, delay: 0.85 }}
-              className="mt-8 flex flex-wrap items-center gap-4"
-            >
-              <Magnet>
-                <Link to="/explore">
-                  <Button size="lg">
-                    <Search className="size-4" />
-                    Explore Found Items
-                  </Button>
-                </Link>
-              </Magnet>
-              <Magnet strength={0.18}>
-                <Link to="/report">
-                  <Button size="lg" variant="outline">
-                    Report Lost or Found
-                    <ArrowUpRight className="size-4" />
-                  </Button>
-                </Link>
-              </Magnet>
-            </motion.div>
-
-            {/* Archival Metric Strip with ReactBits CountUp */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.7, delay: 1.05 }}
-              className="mt-10 grid max-w-md grid-cols-3 gap-6 border-t border-[#F3EDE0]/12 pt-6"
-            >
-              <div>
-                <p className="font-editorial text-3xl font-semibold text-[#E78368]">
-                  <CountUp to={stats.activeFound} />
-                </p>
-                <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#9AA896]">
-                  Waiting at Desks
-                </p>
-              </div>
-              <div>
-                <p className="font-editorial text-3xl font-semibold text-[#F3EDE0]">
-                  <CountUp to={stats.activeClaims} />
-                </p>
-                <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#9AA896]">
-                  Verified Claims
-                </p>
-              </div>
-              <div>
-                <p className="font-editorial text-3xl font-semibold text-[#F3EDE0]">
-                  <CountUp to={stats.returned} />
-                </p>
-                <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#9AA896]">
-                  Returned Confirmed
-                </p>
-              </div>
-            </motion.div>
-          </div>
-
-          {/* Right Cream Archival Ledger Card */}
-          <motion.div
-            initial={{ opacity: 0, y: 28 }}
+        <div className="max-w-3xl">
+          <motion.p
+            initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.75, delay: 0.45 }}
-            className="lg:col-span-5"
+            transition={{ duration: 0.45 }}
+            className="mb-4 font-mono-code text-xs uppercase tracking-[0.24em] text-[#9AA896]"
           >
-            <div className="cream-paper-surface rounded-2xl border border-[#E5DCC9] p-6 shadow-2xl">
-              <div className="flex items-center justify-between border-b border-[#142620]/15 pb-4">
-                <div>
-                  <p className="font-mono-code text-[10px] uppercase tracking-[0.2em] text-[#27463C]">
-                    Live Campus Ledger
-                  </p>
-                  <h3 className="font-editorial text-2xl font-semibold text-[#142620]">
-                    Recent Turn-Ins
-                  </h3>
-                </div>
-                <Badge variant="forest">{recentFound.length} Listed</Badge>
-              </div>
+            RNS Institute of Technology · Bengaluru · Campus Recovery Ledger
+          </motion.p>
 
-              <div className="mt-4 space-y-3">
-                {recentFound.map((item) => (
-                  <Link
-                    key={item.id}
-                    to={`/item/${item.id}`}
-                    className="block rounded-xl border border-[#142620]/10 bg-[#FAF7F0] p-3.5 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#D66B4F]/60"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="font-mono-code text-[10px] font-medium text-[#B8543A]">
-                          {item.id} · {item.category}
-                        </p>
-                        <p className="mt-0.5 font-medium text-[#142620]">
-                          {item.title}
-                        </p>
-                        <p className="mt-1 flex items-center gap-1 text-xs text-[#27463C]">
-                          <MapPin className="size-3.5 text-[#D66B4F]" />
-                          {item.location}
-                        </p>
-                      </div>
-                      <span className="shrink-0 rounded-full bg-[#142620]/10 px-2.5 py-1 font-mono-code text-[10px] font-medium text-[#142620]">
-                        {item.status}
-                      </span>
-                    </div>
-                  </Link>
-                ))}
-              </div>
+          {/* Massive Self-Writing Cursive Coral "Found" */}
+          <CursiveFoundHero />
 
-              <div className="mt-5 flex items-center justify-between border-t border-[#142620]/15 pt-4 text-xs text-[#27463C]">
-                <span className="flex items-center gap-1.5">
-                  <ShieldCheck className="size-4 text-[#D66B4F]" />
-                  Private clues stay sealed
-                </span>
-                <Link
-                  to="/explore"
-                  className="font-semibold text-[#142620] underline decoration-[#E78368] underline-offset-4 hover:text-[#B8543A]"
-                >
-                  Open Directory
-                </Link>
-              </div>
+          <motion.h2
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.65, delay: 0.5 }}
+            className="mt-6 max-w-2xl font-editorial text-3xl leading-[1.12] text-[#F3EDE0] sm:text-5xl"
+          >
+            Lost on campus? Let&apos;s bring it back with proof and care.
+          </motion.h2>
+
+          <motion.p
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.65, delay: 0.7 }}
+            className="mt-5 max-w-xl text-base leading-relaxed text-[#C4CEC0]"
+          >
+            One centralized, searchable system for RNSIT students, faculty,
+            and security desks—combining QR drop-point tags, rule-based match
+            suggestions, private ownership claims, and audited handovers.
+          </motion.p>
+
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.65, delay: 0.85 }}
+            className="mt-8 flex flex-wrap items-center gap-4"
+          >
+            <Magnet>
+              <Link to="/explore">
+                <Button size="lg">
+                  <Search className="size-4" />
+                  Explore Found Items
+                </Button>
+              </Link>
+            </Magnet>
+            <Magnet strength={0.18}>
+              <Link to="/report">
+                <Button size="lg" variant="outline">
+                  Report Lost or Found
+                  <ArrowUpRight className="size-4" />
+                </Button>
+              </Link>
+            </Magnet>
+          </motion.div>
+
+          {/* Archival Metric Strip with ReactBits CountUp */}
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.7, delay: 1.05 }}
+            className="mt-10 grid max-w-md grid-cols-3 gap-6 border-t border-[#F3EDE0]/12 pt-6"
+          >
+            <div>
+              <p className="font-editorial text-3xl font-semibold text-[#E78368]">
+                <CountUp to={stats.activeFound} />
+              </p>
+              <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#9AA896]">
+                Waiting at Desks
+              </p>
+            </div>
+            <div>
+              <p className="font-editorial text-3xl font-semibold text-[#F3EDE0]">
+                <CountUp to={stats.activeClaims} />
+              </p>
+              <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#9AA896]">
+                Verified Claims
+              </p>
+            </div>
+            <div>
+              <p className="font-editorial text-3xl font-semibold text-[#F3EDE0]">
+                <CountUp to={stats.returned} />
+              </p>
+              <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#9AA896]">
+                Returned Confirmed
+              </p>
             </div>
           </motion.div>
         </div>
