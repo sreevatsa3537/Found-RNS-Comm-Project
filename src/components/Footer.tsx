@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 
 export function Footer() {
   return (
-    <footer className="border-t border-[#F3EDE0]/12 bg-[#0E1D18] py-12">
+    <footer className="no-print border-t border-[#F3EDE0]/12 bg-[#0E1D18] py-12">
       <div className="mx-auto grid max-w-6xl gap-8 px-6 md:grid-cols-3">
         <div>
           <span className="font-script text-4xl text-[#E78368]">Found</span>
@@ -48,7 +48,7 @@ export function Footer() {
 
       <div className="mx-auto mt-10 flex max-w-6xl flex-col items-center justify-between gap-2 border-t border-[#F3EDE0]/10 px-6 pt-6 text-[11px] text-[#9AA896] sm:flex-row">
         <p>© 2026 FOUND — RNS Institute of Technology, Bengaluru</p>
-        <p className="font-mono-code">Forest · Cream · Coral · Zero AI Slop</p>
+        <p className="font-mono-code">Forest · Cream · Coral</p>
       </div>
     </footer>
   );

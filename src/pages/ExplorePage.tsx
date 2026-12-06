@@ -1,11 +1,13 @@
 import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
+  ArrowUpRight,
   Calendar,
   Flag,
   Lock,
   MapPin,
+  RotateCcw,
   Search,
   ShieldCheck,
   Sparkles,
@@ -51,6 +53,21 @@ export default function ExplorePage() {
 
   const [flagItem, setFlagItem] = useState<ItemReport | null>(null);
   const [flagReason, setFlagReason] = useState("");
+
+  const hasActiveFilters =
+    query.trim() !== "" ||
+    typeFilter !== "all" ||
+    categoryFilter !== "all" ||
+    zoneFilter !== "all" ||
+    statusFilter !== "all";
+
+  const clearFilters = () => {
+    setQuery("");
+    setTypeFilter("all");
+    setCategoryFilter("all");
+    setZoneFilter("all");
+    setStatusFilter("all");
+  };
 
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -108,9 +125,15 @@ export default function ExplorePage() {
               only—never automatic confirmation.
             </p>
           </div>
-          <Badge variant="sage" className="self-start">
-            {filteredItems.length} item(s) shown
-          </Badge>
+          <div className="flex items-center gap-2 self-start">
+            <Badge variant="sage">{filteredItems.length} item(s) shown</Badge>
+            {hasActiveFilters && (
+              <Button size="sm" variant="ghost" onClick={clearFilters}>
+                <RotateCcw className="size-3.5" />
+                Reset
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* Filter Bar */}
@@ -194,6 +217,11 @@ export default function ExplorePage() {
               Try clearing one of the filters or log a new report so the
               rule-based match engine can watch for it.
             </p>
+            {hasActiveFilters && (
+              <Button size="sm" variant="outline" className="mt-4" onClick={clearFilters}>
+                Clear Filters
+              </Button>
+            )}
           </div>
         ) : (
           <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
@@ -206,9 +234,12 @@ export default function ExplorePage() {
               return (
                 <SpotlightCard key={item.id} className="flex flex-col">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono-code text-xs text-[#E78368]">
+                    <Link
+                      to={`/item/${item.id}`}
+                      className="font-mono-code text-xs text-[#E78368] hover:underline"
+                    >
                       {item.id}
-                    </span>
+                    </Link>
                     <div className="flex items-center gap-1.5">
                       <Badge
                         variant={item.type === "found" ? "default" : "cream"}
@@ -230,16 +261,20 @@ export default function ExplorePage() {
                   </div>
 
                   {item.photoUrl && (
-                    <img
-                      src={item.photoUrl}
-                      alt={item.title}
-                      className="mt-4 h-40 w-full rounded-xl object-cover border border-[#F3EDE0]/10"
-                    />
+                    <Link to={`/item/${item.id}`} className="mt-4 block">
+                      <img
+                        src={item.photoUrl}
+                        alt={item.title}
+                        className="h-40 w-full rounded-xl object-cover border border-[#F3EDE0]/10"
+                      />
+                    </Link>
                   )}
 
-                  <h2 className="mt-4 font-editorial text-2xl font-semibold text-[#F3EDE0]">
-                    {item.title}
-                  </h2>
+                  <Link to={`/item/${item.id}`}>
+                    <h2 className="mt-4 font-editorial text-2xl font-semibold text-[#F3EDE0] transition-colors hover:text-[#E78368]">
+                      {item.title}
+                    </h2>
+                  </Link>
 
                   <p className="mt-2 text-sm leading-relaxed text-[#B4BFB0]">
                     {item.description}
@@ -263,7 +298,10 @@ export default function ExplorePage() {
 
                   {/* Rule-based Potential Match Suggestions */}
                   {suggestions.length > 0 && (
-                    <div className="mt-4 rounded-xl border border-[#E78368]/30 bg-[#0E1D18]/80 p-3">
+                    <Link
+                      to={`/item/${suggestions[0].candidate.id}`}
+                      className="mt-4 block rounded-xl border border-[#E78368]/30 bg-[#0E1D18]/80 p-3 transition-colors hover:border-[#E78368]/65"
+                    >
                       <p className="flex items-center gap-1.5 font-mono-code text-[10px] uppercase tracking-wider text-[#E78368]">
                         <Sparkles className="size-3" />
                         Potential Match Suggestion ({suggestions[0].confidence}%
@@ -277,7 +315,7 @@ export default function ExplorePage() {
                         {suggestions[0].reasons.join(" · ")}. Suggestion only —
                         requires custodian verification.
                       </p>
-                    </div>
+                    </Link>
                   )}
 
                   {item.suspiciousFlag?.flagged && (
@@ -303,14 +341,23 @@ export default function ExplorePage() {
                         Claim Ownership
                       </Button>
                     ) : (
-                      <span className="font-mono-code text-[11px] text-[#9AA896]">
-                        {item.status === "Returned"
-                          ? "Handover completed"
-                          : item.type === "lost"
-                          ? "Owner seeking item"
-                          : "Report closed"}
-                      </span>
+                      <Link
+                        to={`/item/${item.id}`}
+                        className="inline-flex items-center gap-1 font-mono-code text-[11px] text-[#D9D1C0] hover:text-[#E78368]"
+                      >
+                        Open Passport
+                        <ArrowUpRight className="size-3.5" />
+                      </Link>
                     )}
+
+                    <Link
+                      to={`/item/${item.id}`}
+                      className="rounded-lg border border-[#F3EDE0]/14 p-2 text-[#D9D1C0] hover:border-[#E78368]/50 hover:text-[#E78368]"
+                      aria-label={`Open item passport for ${item.id}`}
+                      title="Open Item Passport"
+                    >
+                      <ArrowUpRight className="size-3.5" />
+                    </Link>
 
                     <button
                       type="button"

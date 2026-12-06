@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
 import {
+  AlertTriangle,
+  ArrowUpRight,
   CheckCircle2,
   ImagePlus,
   Lock,
+  Printer,
   Sparkles,
 } from "lucide-react";
 
@@ -13,7 +16,10 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useFound } from "@/context/FoundContext";
-import { computePotentialMatches } from "@/lib/matching";
+import {
+  computePotentialMatches,
+  detectPotentialDuplicates,
+} from "@/lib/matching";
 import {
   CAMPUS_ZONES,
   ITEM_CATEGORIES,
@@ -53,6 +59,16 @@ export default function ReportPage() {
 
   const [submitted, setSubmitted] = useState<ItemReport | null>(null);
 
+  // PRODUCT.md Phase 2: Live Duplicate Report Detection
+  const duplicateAlerts = useMemo(
+    () =>
+      detectPotentialDuplicates(
+        { type, title, category, description, color, location, date },
+        items
+      ),
+    [type, title, category, description, color, location, date, items]
+  );
+
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -84,12 +100,12 @@ export default function ReportPage() {
 
   if (submitted) {
     const matches = computePotentialMatches(submitted, items);
-    const trackingUrl = `${window.location.origin}/explore`;
+    const passportUrl = `${window.location.origin}/item/${submitted.id}`;
 
     return (
       <div className="min-h-screen forest-ledger-bg py-16">
         <div className="mx-auto max-w-2xl px-6">
-          <div className="cream-paper-surface rounded-2xl border border-[#E5DCC9] p-8 text-[#142620] shadow-2xl">
+          <div className="print-card cream-paper-surface rounded-2xl border border-[#E5DCC9] p-8 text-[#142620] shadow-2xl">
             <div className="flex items-center justify-between">
               <Badge variant="forest">{submitted.id}</Badge>
               <span className="flex items-center gap-1.5 font-mono-code text-xs text-[#27463C]">
@@ -109,14 +125,14 @@ export default function ReportPage() {
 
             <div className="mt-6 flex flex-col items-center gap-5 rounded-xl border border-[#142620]/15 bg-[#FAF7F0] p-6 sm:flex-row">
               <QRCodeSVG
-                value={trackingUrl}
-                size={112}
+                value={passportUrl}
+                size={116}
                 bgColor="#FAF7F0"
                 fgColor="#142620"
               />
-              <div className="text-xs text-[#27463C] space-y-1">
+              <div className="space-y-1 text-xs text-[#27463C]">
                 <p className="font-mono-code text-[11px] uppercase tracking-wider text-[#B8543A]">
-                  Campus Reference Receipt
+                  Campus Item Passport QR
                 </p>
                 <p>
                   <strong>Zone:</strong> {submitted.location} (
@@ -128,11 +144,14 @@ export default function ReportPage() {
                 <p>
                   <strong>Custodian / Holder:</strong> {submitted.custodianHolder}
                 </p>
+                <p className="font-mono-code text-[10px] text-[#27463C]/80">
+                  Scan to open /item/{submitted.id}
+                </p>
               </div>
             </div>
 
             {matches.length > 0 && (
-              <div className="mt-6 rounded-xl border border-[#D66B4F]/40 bg-[#142620] p-5 text-[#F3EDE0]">
+              <div className="no-print mt-6 rounded-xl border border-[#D66B4F]/40 bg-[#142620] p-5 text-[#F3EDE0]">
                 <p className="flex items-center gap-1.5 font-mono-code text-xs uppercase tracking-wider text-[#E78368]">
                   <Sparkles className="size-3.5" />
                   {matches.length} Potential Match Suggestion(s) Found
@@ -143,9 +162,10 @@ export default function ReportPage() {
                 </p>
                 <div className="mt-3 space-y-2">
                   {matches.slice(0, 2).map((m) => (
-                    <div
+                    <Link
                       key={m.candidate.id}
-                      className="rounded-lg border border-[#F3EDE0]/14 bg-[#1A3028] p-3 text-xs"
+                      to={`/item/${m.candidate.id}`}
+                      className="block rounded-lg border border-[#F3EDE0]/14 bg-[#1A3028] p-3 text-xs transition-colors hover:border-[#E78368]/60"
                     >
                       <div className="flex justify-between font-medium">
                         <span>
@@ -158,19 +178,23 @@ export default function ReportPage() {
                       <p className="mt-1 text-[11px] text-[#9AA896]">
                         {m.reasons.join(" · ")}
                       </p>
-                    </div>
+                    </Link>
                   ))}
                 </div>
               </div>
             )}
 
-            <div className="mt-7 flex flex-wrap gap-3">
-              <Link to="/explore">
-                <Button variant="forest">View Campus Directory</Button>
+            <div className="no-print mt-7 flex flex-wrap gap-3">
+              <Link to={`/item/${submitted.id}`}>
+                <Button variant="forest">
+                  Open Item Passport
+                  <ArrowUpRight className="size-4" />
+                </Button>
               </Link>
-              <Link to="/dashboard">
-                <Button variant="outlineDark">Go to My Dashboard</Button>
-              </Link>
+              <Button variant="outlineDark" onClick={() => window.print()}>
+                <Printer className="size-4" />
+                Print Receipt
+              </Button>
               <Button
                 variant="outlineDark"
                 onClick={() => {
@@ -208,6 +232,44 @@ export default function ReportPage() {
           <div className="mt-4 rounded-xl border border-[#E78368]/35 bg-[#E78368]/10 px-4 py-3 text-xs text-[#F5C3B4]">
             Pre-filled from scanned QR tag: <strong>{initialTag}</strong> (
             {initialZone})
+          </div>
+        )}
+
+        {/* Live Duplicate Detection Banner (PRODUCT.md Phase 2) */}
+        {duplicateAlerts.length > 0 && (
+          <div className="mt-5 rounded-2xl border border-[#E78368]/45 bg-[#0E1D18]/95 p-5">
+            <p className="flex items-center gap-2 font-mono-code text-xs uppercase tracking-wider text-[#E78368]">
+              <AlertTriangle className="size-4" />
+              Possible Duplicate Report Detected
+            </p>
+            <p className="mt-1 text-xs text-[#B4BFB0]">
+              An active {type} report with similar details already exists on the
+              campus ledger. Inspect it first before filing a duplicate:
+            </p>
+            <div className="mt-3 space-y-2">
+              {duplicateAlerts.map((dup) => (
+                <Link
+                  key={dup.candidate.id}
+                  to={`/item/${dup.candidate.id}`}
+                  className="flex flex-col justify-between gap-2 rounded-xl border border-[#F3EDE0]/14 bg-[#1A3028] p-3 text-xs transition-colors hover:border-[#E78368]/60 sm:flex-row sm:items-center"
+                >
+                  <div>
+                    <span className="font-mono-code text-[11px] text-[#E78368]">
+                      {dup.candidate.id} · {dup.candidate.location}
+                    </span>
+                    <p className="font-medium text-[#F3EDE0]">
+                      {dup.candidate.title}
+                    </p>
+                    <p className="text-[11px] text-[#9AA896]">
+                      {dup.reasons.join(" · ")}
+                    </p>
+                  </div>
+                  <Badge variant="warning" className="self-start sm:self-center">
+                    {dup.similarity}% similar
+                  </Badge>
+                </Link>
+              ))}
+            </div>
           </div>
         )}
 

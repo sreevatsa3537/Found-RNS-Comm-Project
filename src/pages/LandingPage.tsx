@@ -14,7 +14,17 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
 import { CursiveFoundHero } from "@/components/CursiveFoundHero";
+import { TopographicCanvas } from "@/components/TopographicCanvas";
+import { CountUp } from "@/components/CountUp";
+import { Magnet } from "@/components/Magnet";
+import { BlurText } from "@/components/BlurText";
 import ElasticLettering from "@/components/ElasticLettering";
 import SmokeType from "@/components/SmokeType";
 import { SpotlightCard } from "@/components/SpotlightCard";
@@ -57,6 +67,33 @@ const LIFECYCLE_STAGES = [
   },
 ];
 
+const CAMPUS_GUIDELINES = [
+  {
+    id: "privacy",
+    question: "Why aren't serial numbers or full ID photos shown publicly?",
+    answer:
+      "FOUND keeps sensitive identifying details sealed on every report. Public directory cards show only safe attributes (category, color, campus zone, date) so only the rightful owner can supply matching private evidence during claim verification.",
+  },
+  {
+    id: "handover-rule",
+    question: "What is the two-step Handover Rule?",
+    answer:
+      "When a custodian verifies your claim, the claim moves to 'Approved for Handover' and issues a 6-digit Handover PIN. The item is NOT marked 'Returned' until you collect it physically at the designated desk and the custodian confirms the PIN in person.",
+  },
+  {
+    id: "matching",
+    question: "Does a high Potential Match score confirm ownership?",
+    answer:
+      "No. Rule-based match suggestions compare category, keywords, color, campus zone, and date proximity to speed up discovery, but every suggestion requires formal claim submission and custodian review.",
+  },
+  {
+    id: "qr-tags",
+    question: "How do personal QR belonging tags protect my privacy?",
+    answer:
+      "Scanning a personal QR tag opens FOUND's pre-filled Report form referencing your belonging label and preferred campus drop-off desk—without exposing your phone number, hostel room, or personal email on the sticker.",
+  },
+];
+
 export default function LandingPage() {
   const { items, claims } = useFound();
   const [qrTagName, setQrTagName] = useState("Laptop Sleeve · RNSIT");
@@ -85,43 +122,8 @@ export default function LandingPage() {
 
   return (
     <div className="forest-ledger-bg text-[#F3EDE0]">
-      {/* Architectural Topographic SVG Pattern Background (Zero Looping Video) */}
-      <svg
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 -z-10 h-full w-full opacity-[0.055]"
-      >
-        <defs>
-          <pattern
-            id="rnsit-topo"
-            width="260"
-            height="260"
-            patternUnits="userSpaceOnUse"
-          >
-            <path
-              d="M0 130 Q 65 88, 130 130 T 260 130"
-              fill="none"
-              stroke="#F3EDE0"
-              strokeWidth="1"
-            />
-            <path
-              d="M0 198 Q 65 156, 130 198 T 260 198"
-              fill="none"
-              stroke="#E78368"
-              strokeWidth="0.75"
-            />
-            <circle
-              cx="130"
-              cy="64"
-              r="38"
-              fill="none"
-              stroke="#F3EDE0"
-              strokeWidth="0.7"
-              strokeDasharray="4 8"
-            />
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill="url(#rnsit-topo)" />
-      </svg>
+      {/* Animated Architectural Topographic Contour Canvas (Zero Video, Zero Neon) */}
+      <TopographicCanvas />
 
       {/* HERO SECTION */}
       <section className="mx-auto max-w-6xl px-6 pt-14 pb-24 md:pt-20 md:pb-32">
@@ -165,21 +167,25 @@ export default function LandingPage() {
               transition={{ duration: 0.65, delay: 0.85 }}
               className="mt-8 flex flex-wrap items-center gap-4"
             >
-              <Link to="/explore">
-                <Button size="lg">
-                  <Search className="size-4" />
-                  Explore Found Items
-                </Button>
-              </Link>
-              <Link to="/report">
-                <Button size="lg" variant="outline">
-                  Report Lost or Found
-                  <ArrowUpRight className="size-4" />
-                </Button>
-              </Link>
+              <Magnet>
+                <Link to="/explore">
+                  <Button size="lg">
+                    <Search className="size-4" />
+                    Explore Found Items
+                  </Button>
+                </Link>
+              </Magnet>
+              <Magnet strength={0.18}>
+                <Link to="/report">
+                  <Button size="lg" variant="outline">
+                    Report Lost or Found
+                    <ArrowUpRight className="size-4" />
+                  </Button>
+                </Link>
+              </Magnet>
             </motion.div>
 
-            {/* Archival Metric Strip */}
+            {/* Archival Metric Strip with ReactBits CountUp */}
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -188,7 +194,7 @@ export default function LandingPage() {
             >
               <div>
                 <p className="font-editorial text-3xl font-semibold text-[#E78368]">
-                  {stats.activeFound}
+                  <CountUp to={stats.activeFound} />
                 </p>
                 <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#9AA896]">
                   Waiting at Desks
@@ -196,7 +202,7 @@ export default function LandingPage() {
               </div>
               <div>
                 <p className="font-editorial text-3xl font-semibold text-[#F3EDE0]">
-                  {stats.activeClaims}
+                  <CountUp to={stats.activeClaims} />
                 </p>
                 <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#9AA896]">
                   Verified Claims
@@ -204,7 +210,7 @@ export default function LandingPage() {
               </div>
               <div>
                 <p className="font-editorial text-3xl font-semibold text-[#F3EDE0]">
-                  {stats.returned}
+                  <CountUp to={stats.returned} />
                 </p>
                 <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#9AA896]">
                   Returned Confirmed
@@ -237,7 +243,7 @@ export default function LandingPage() {
                 {recentFound.map((item) => (
                   <Link
                     key={item.id}
-                    to="/explore"
+                    to={`/item/${item.id}`}
                     className="block rounded-xl border border-[#142620]/10 bg-[#FAF7F0] p-3.5 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#D66B4F]/60"
                   >
                     <div className="flex items-start justify-between gap-3">
@@ -304,22 +310,23 @@ export default function LandingPage() {
 
       {/* SCROLL-REVEALED 4-STAGE LIFECYCLE */}
       <section id="lifecycle" className="mx-auto max-w-6xl px-6 py-24">
-        <ScrollReveal>
-          <div className="mb-14 flex flex-col justify-between gap-4 md:flex-row md:items-end">
-            <div>
-              <p className="font-mono-code text-xs uppercase tracking-[0.22em] text-[#E78368]">
-                Accountable Recovery Protocol
-              </p>
-              <h2 className="mt-2 font-editorial text-4xl font-semibold text-[#F3EDE0] sm:text-5xl">
-                Finding an item is only step one.
-              </h2>
-            </div>
+        <div className="mb-14 flex flex-col justify-between gap-4 md:flex-row md:items-end">
+          <div>
+            <p className="font-mono-code text-xs uppercase tracking-[0.22em] text-[#E78368]">
+              Accountable Recovery Protocol
+            </p>
+            <BlurText
+              text="Finding an item is only step one."
+              className="mt-2 font-editorial text-4xl font-semibold text-[#F3EDE0] sm:text-5xl"
+            />
+          </div>
+          <ScrollReveal delay={0.1}>
             <p className="max-w-md text-sm leading-relaxed text-[#B4BFB0]">
               Built directly around our Handover Rule: approval authorizes
               collection, and only confirmed physical pickup closes the case.
             </p>
-          </div>
-        </ScrollReveal>
+          </ScrollReveal>
+        </div>
 
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
           {LIFECYCLE_STAGES.map((stage, idx) => (
@@ -459,6 +466,40 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* CAMPUS GUIDELINES & RECOVERY FAQ (shadcn Accordion) */}
+      <section
+        id="guidelines"
+        className="forest-deep-band border-y border-[#F3EDE0]/10 py-24"
+      >
+        <div className="mx-auto grid max-w-6xl gap-12 px-6 lg:grid-cols-12">
+          <ScrollReveal className="lg:col-span-5">
+            <p className="font-mono-code text-xs uppercase tracking-[0.22em] text-[#E78368]">
+              Campus Recovery Guidelines
+            </p>
+            <BlurText
+              text="Trust built into every handover."
+              className="mt-2 font-editorial text-4xl font-semibold text-[#F3EDE0] sm:text-5xl"
+            />
+            <p className="mt-4 text-sm leading-relaxed text-[#B4BFB0]">
+              Every report, claim, and physical return follows RNSIT&apos;s
+              documented privacy and custody rules so belongings reach their
+              true owners with zero guesswork.
+            </p>
+          </ScrollReveal>
+
+          <ScrollReveal delay={0.1} className="lg:col-span-7">
+            <Accordion defaultValue="privacy">
+              {CAMPUS_GUIDELINES.map((item) => (
+                <AccordionItem key={item.id} value={item.id}>
+                  <AccordionTrigger>{item.question}</AccordionTrigger>
+                  <AccordionContent>{item.answer}</AccordionContent>
+                </AccordionItem>
+              ))}
+            </Accordion>
+          </ScrollReveal>
+        </div>
+      </section>
+
       {/* REACT BITS PRO: ELASTIC LETTERING INTERACTIVE CLOSING MANIFESTO */}
       <section className="mx-auto max-w-6xl px-6 py-28 text-center">
         <p className="inline-flex items-center gap-2 font-mono-code text-xs uppercase tracking-[0.24em] text-[#9AA896]">
@@ -480,14 +521,18 @@ export default function LandingPage() {
           </p>
 
           <div className="mt-9 flex flex-wrap justify-center gap-4">
-            <Link to="/explore">
-              <Button size="lg">Browse Campus Listings</Button>
-            </Link>
-            <Link to="/report">
-              <Button size="lg" variant="outline">
-                Submit a Report
-              </Button>
-            </Link>
+            <Magnet>
+              <Link to="/explore">
+                <Button size="lg">Browse Campus Listings</Button>
+              </Link>
+            </Magnet>
+            <Magnet strength={0.18}>
+              <Link to="/report">
+                <Button size="lg" variant="outline">
+                  Submit a Report
+                </Button>
+              </Link>
+            </Magnet>
           </div>
         </ScrollReveal>
       </section>

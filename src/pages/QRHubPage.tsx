@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { MapPin, Printer, QrCode, ShieldCheck } from "lucide-react";
+import { Check, Copy, MapPin, Printer, QrCode, ShieldCheck } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -48,18 +48,29 @@ const QR_STATIONS = [
 ];
 
 export default function QRHubPage() {
-  const [belongingName, setBelongingName] = useState("Lenovo Yoga Sleeve");
+  const [belongingName, setBelongingName] = useState("Laptop Sleeve · RNSIT");
   const [preferredDesk, setPreferredDesk] = useState<string>("CSE Block");
   const [shortNote, setShortNote] = useState("Return to CSE Dept Desk — thank you!");
+  const [copied, setCopied] = useState(false);
 
   const tagUrl = `${window.location.origin}/report?type=found&tag=${encodeURIComponent(
     belongingName
   )}&zone=${encodeURIComponent(preferredDesk)}`;
 
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(tagUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
+
   return (
     <div className="min-h-screen forest-ledger-bg py-12">
       <div className="mx-auto max-w-6xl px-6">
-        <div className="mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-end">
+        <div className="no-print mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <div>
             <p className="font-mono-code text-xs uppercase tracking-[0.22em] text-[#E78368]">
               Campus QR Integrations
@@ -80,14 +91,14 @@ export default function QRHubPage() {
         </div>
 
         <Tabs defaultValue="personal">
-          <TabsList>
+          <TabsList className="no-print">
             <TabsTrigger value="personal">Personal Belonging QR Tag</TabsTrigger>
             <TabsTrigger value="stations">Campus Location QR Posters</TabsTrigger>
           </TabsList>
 
           <TabsContent value="personal">
             <div className="grid items-start gap-8 lg:grid-cols-12">
-              <div className="space-y-4 rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-6 lg:col-span-6">
+              <div className="no-print space-y-4 rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-6 lg:col-span-6">
                 <h2 className="font-editorial text-2xl font-semibold text-[#F3EDE0]">
                   Configure Privacy-Safe Tag
                 </h2>
@@ -145,6 +156,17 @@ export default function QRHubPage() {
                   />
                 </div>
 
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <Button size="sm" variant="outline" onClick={handleCopyLink}>
+                    {copied ? (
+                      <Check className="size-3.5" />
+                    ) : (
+                      <Copy className="size-3.5" />
+                    )}
+                    {copied ? "Tag URL Copied" : "Copy Tag URL"}
+                  </Button>
+                </div>
+
                 <div className="rounded-xl border border-[#9AA896]/25 bg-[#0E1D18]/80 p-3.5 text-xs text-[#B4BFB0]">
                   <p className="flex items-center gap-1.5 font-medium text-[#F3EDE0]">
                     <ShieldCheck className="size-4 text-[#E78368]" />
@@ -158,7 +180,7 @@ export default function QRHubPage() {
               </div>
 
               <div className="flex justify-center lg:col-span-6">
-                <div className="cream-paper-surface w-full max-w-sm rounded-2xl border-2 border-[#E5DCC9] p-7 text-[#142620] shadow-2xl">
+                <div className="print-card cream-paper-surface w-full max-w-sm rounded-2xl border-2 border-[#E5DCC9] p-7 text-[#142620] shadow-2xl">
                   <div className="flex items-center justify-between border-b border-[#142620]/15 pb-3">
                     <span className="font-script text-3xl text-[#D66B4F]">
                       Found
@@ -190,7 +212,7 @@ export default function QRHubPage() {
           </TabsContent>
 
           <TabsContent value="stations">
-            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            <div className="print-grid grid gap-6 md:grid-cols-2 lg:grid-cols-3">
               {QR_STATIONS.map((station) => {
                 const stationUrl = `${window.location.origin}/report?type=found&zone=${encodeURIComponent(
                   station.zone
@@ -198,7 +220,7 @@ export default function QRHubPage() {
                 return (
                   <div
                     key={station.code}
-                    className="cream-paper-surface flex flex-col rounded-2xl border border-[#E5DCC9] p-6 text-[#142620]"
+                    className="print-card cream-paper-surface flex flex-col rounded-2xl border border-[#E5DCC9] p-6 text-[#142620]"
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-mono-code text-xs font-semibold text-[#B8543A]">

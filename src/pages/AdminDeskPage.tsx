@@ -1,21 +1,29 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   AlertTriangle,
+  BarChart3,
   CheckCircle2,
   ClipboardList,
   KeyRound,
   Lock,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   Users,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useFound } from "@/context/FoundContext";
-import type { UserRole } from "@/types/found";
+import {
+  CAMPUS_ZONES,
+  ITEM_CATEGORIES,
+  type UserRole,
+} from "@/types/found";
 
 export default function AdminDeskPage() {
   const {
@@ -28,6 +36,8 @@ export default function AdminDeskPage() {
     approveClaimForHandover,
     rejectClaim,
     confirmPhysicalHandover,
+    clearSuspiciousFlag,
+    withdrawReport,
     assignUserRole,
   } = useFound();
 
@@ -38,6 +48,57 @@ export default function AdminDeskPage() {
 
   const isAuthorized =
     currentUser.role === "custodian" || currentUser.role === "admin";
+
+  const analytics = useMemo(() => {
+    const total = items.length;
+    const foundTotal = items.filter((i) => i.type === "found").length;
+    const lostTotal = items.filter((i) => i.type === "lost").length;
+    const returnedTotal = items.filter((i) => i.status === "Returned").length;
+    const recoveryRate =
+      foundTotal > 0 ? Math.round((returnedTotal / foundTotal) * 100) : 0;
+
+    const approvedClaims = claims.filter(
+      (c) => c.status === "Approved for Handover"
+    ).length;
+    const claimToReturnRate =
+      approvedClaims > 0
+        ? Math.min(100, Math.round((returnedTotal / approvedClaims) * 100))
+        : 0;
+
+    const byCategory = ITEM_CATEGORIES.map((category) => {
+      const catItems = items.filter((i) => i.category === category);
+      const catReturned = catItems.filter((i) => i.status === "Returned").length;
+      return {
+        category,
+        count: catItems.length,
+        returned: catReturned,
+        share: total > 0 ? Math.round((catItems.length / total) * 100) : 0,
+      };
+    }).sort((a, b) => b.count - a.count);
+
+    const byZone = CAMPUS_ZONES.map((zone) => {
+      const zoneCount = items.filter((i) => i.location === zone).length;
+      return {
+        zone,
+        count: zoneCount,
+        share: total > 0 ? Math.round((zoneCount / total) * 100) : 0,
+      };
+    })
+      .filter((z) => z.count > 0)
+      .sort((a, b) => b.count - a.count);
+
+    return {
+      total,
+      foundTotal,
+      lostTotal,
+      returnedTotal,
+      recoveryRate,
+      approvedClaims,
+      claimToReturnRate,
+      byCategory,
+      byZone,
+    };
+  }, [items, claims]);
 
   if (!isAuthorized) {
     return (
@@ -53,8 +114,8 @@ export default function AdminDeskPage() {
               <strong className="text-[#F3EDE0]">
                 {currentUser.name} ({currentUser.role})
               </strong>
-              . Sealed ownership evidence, handover confirmations, and role
-              assignments are restricted to RNSIT Custodians and Campus
+              . Sealed ownership evidence, handover confirmations, analytics,
+              and role assignments are restricted to RNSIT Custodians and Campus
               Administrators.
             </p>
             <p className="mt-4 rounded-xl border border-[#F3EDE0]/14 bg-[#0E1D18] p-3 font-mono-code text-xs text-[#9AA896]">
@@ -83,9 +144,6 @@ export default function AdminDeskPage() {
   });
 
   const flaggedItems = items.filter((i) => i.suspiciousFlag?.flagged);
-  const returnedCount = items.filter((i) => i.status === "Returned").length;
-  const recoveryRate =
-    items.length > 0 ? Math.round((returnedCount / items.length) * 100) : 0;
 
   return (
     <div className="min-h-screen forest-ledger-bg py-12">
@@ -104,7 +162,9 @@ export default function AdminDeskPage() {
               as distinct audited events.
             </p>
           </div>
-          <Badge variant="cream">Recovery Rate: {recoveryRate}%</Badge>
+          <Badge variant="cream">
+            Found Recovery Rate: {analytics.recoveryRate}%
+          </Badge>
         </div>
 
         {feedback && (
@@ -143,7 +203,7 @@ export default function AdminDeskPage() {
               Confirmed Returns
             </p>
             <p className="mt-2 font-editorial text-4xl font-semibold text-[#9AA896]">
-              {returnedCount}
+              {analytics.returnedTotal}
             </p>
           </div>
           <div className="rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/90 p-5">
@@ -164,6 +224,7 @@ export default function AdminDeskPage() {
             <TabsTrigger value="handover">
               Physical Handover Desk ({awaitingPhysicalPickup.length})
             </TabsTrigger>
+            <TabsTrigger value="analytics">Recovery Analytics</TabsTrigger>
             <TabsTrigger value="moderation">
               Moderation ({flaggedItems.length})
             </TabsTrigger>
@@ -191,7 +252,13 @@ export default function AdminDeskPage() {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <span className="font-mono-code text-xs text-[#E78368]">
-                            {claim.id} · Item {claim.itemId}
+                            {claim.id} ·{" "}
+                            <Link
+                              to={`/item/${claim.itemId}`}
+                              className="underline hover:text-[#F3EDE0]"
+                            >
+                              Item {claim.itemId}
+                            </Link>
                           </span>
                           <h3 className="font-editorial text-2xl font-semibold text-[#F3EDE0]">
                             {item?.title ?? claim.itemId}
@@ -316,7 +383,7 @@ export default function AdminDeskPage() {
             )}
           </TabsContent>
 
-          {/* 2. PHYSICAL HANDOVER DESK (ENFORCING THE HANDOVER RULE) */}
+          {/* 2. PHYSICAL HANDOVER DESK */}
           <TabsContent value="handover">
             <div className="mb-4 rounded-xl border border-[#E78368]/30 bg-[#0E1D18] p-4 text-xs text-[#D9D1C0]">
               <strong>Handover Rule (PRODUCT.md):</strong> Approved for Handover
@@ -339,8 +406,14 @@ export default function AdminDeskPage() {
                     >
                       <div>
                         <p className="font-mono-code text-xs text-[#E78368]">
-                          {claim.id} · {claim.itemId} · Desk:{" "}
-                          {claim.handoverDesk}
+                          {claim.id} ·{" "}
+                          <Link
+                            to={`/item/${claim.itemId}`}
+                            className="underline hover:text-[#F3EDE0]"
+                          >
+                            {claim.itemId}
+                          </Link>{" "}
+                          · Desk: {claim.handoverDesk}
                         </p>
                         <h3 className="mt-1 font-editorial text-2xl text-[#F3EDE0]">
                           {item?.title}
@@ -391,7 +464,134 @@ export default function AdminDeskPage() {
             )}
           </TabsContent>
 
-          {/* 3. MODERATION & SUSPICIOUS ACTIVITY */}
+          {/* 3. RECOVERY ANALYTICS (PRODUCT.md Phase 2) */}
+          <TabsContent value="analytics">
+            <div className="grid gap-6 lg:grid-cols-12">
+              <div className="space-y-5 rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-6 lg:col-span-6">
+                <div className="flex items-center gap-2">
+                  <BarChart3 className="size-4 text-[#E78368]" />
+                  <h2 className="font-editorial text-2xl text-[#F3EDE0]">
+                    Recovery &amp; Handover Funnel
+                  </h2>
+                </div>
+
+                <div className="space-y-4">
+                  <div>
+                    <div className="mb-1.5 flex justify-between text-xs">
+                      <span className="text-[#D9D1C0]">
+                        Found Items Physically Returned ({analytics.returnedTotal} /{" "}
+                        {analytics.foundTotal})
+                      </span>
+                      <span className="font-mono-code text-[#E78368]">
+                        {analytics.recoveryRate}%
+                      </span>
+                    </div>
+                    <Progress
+                      value={analytics.recoveryRate}
+                      label="Found item recovery rate"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="mb-1.5 flex justify-between text-xs">
+                      <span className="text-[#D9D1C0]">
+                        Approved Claims Completed at Desk ({analytics.returnedTotal} /{" "}
+                        {analytics.approvedClaims})
+                      </span>
+                      <span className="font-mono-code text-[#9AA896]">
+                        {analytics.claimToReturnRate}%
+                      </span>
+                    </div>
+                    <Progress
+                      value={analytics.claimToReturnRate}
+                      indicatorClassName="bg-[#9AA896]"
+                      label="Approved claim pickup completion rate"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 pt-2">
+                    <div className="rounded-xl border border-[#F3EDE0]/10 bg-[#0E1D18]/80 p-3.5">
+                      <p className="font-mono-code text-[10px] uppercase text-[#9AA896]">
+                        Found Reports
+                      </p>
+                      <p className="mt-1 font-editorial text-3xl text-[#F3EDE0]">
+                        {analytics.foundTotal}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-[#F3EDE0]/10 bg-[#0E1D18]/80 p-3.5">
+                      <p className="font-mono-code text-[10px] uppercase text-[#9AA896]">
+                        Lost Reports
+                      </p>
+                      <p className="mt-1 font-editorial text-3xl text-[#E78368]">
+                        {analytics.lostTotal}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-4 rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-6 lg:col-span-6">
+                <h2 className="font-editorial text-2xl text-[#F3EDE0]">
+                  Campus Zone Hotspots
+                </h2>
+                <p className="text-xs text-[#B4BFB0]">
+                  Volume of reported items across RNSIT campus zones to guide QR
+                  station poster placement.
+                </p>
+
+                <div className="space-y-3.5 pt-1">
+                  {analytics.byZone.map((z) => (
+                    <div key={z.zone}>
+                      <div className="mb-1 flex justify-between text-xs">
+                        <span className="text-[#F3EDE0]">{z.zone}</span>
+                        <span className="font-mono-code text-[#9AA896]">
+                          {z.count} ({z.share}%)
+                        </span>
+                      </div>
+                      <Progress
+                        value={z.share}
+                        indicatorClassName="bg-[#E78368]"
+                        label={`${z.zone} share`}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-6 lg:col-span-12">
+                <h2 className="font-editorial text-2xl text-[#F3EDE0]">
+                  Reports by Category
+                </h2>
+                <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {analytics.byCategory.map((c) => (
+                    <div
+                      key={c.category}
+                      className="rounded-xl border border-[#F3EDE0]/10 bg-[#0E1D18]/75 p-4"
+                    >
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-[#F3EDE0]">
+                          {c.category}
+                        </span>
+                        <span className="font-mono-code text-[#E78368]">
+                          {c.count} logged
+                        </span>
+                      </div>
+                      <Progress
+                        value={c.share}
+                        className="mt-2.5"
+                        label={`${c.category} volume`}
+                      />
+                      <p className="mt-2 font-mono-code text-[10px] text-[#9AA896]">
+                        {c.returned} physically returned
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </TabsContent>
+
+          {/* 4. MODERATION & SUSPICIOUS ACTIVITY */}
           <TabsContent value="moderation">
             {flaggedItems.length === 0 ? (
               <div className="rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/60 p-10 text-center text-sm text-[#B4BFB0]">
@@ -402,25 +602,61 @@ export default function AdminDeskPage() {
                 {flaggedItems.map((item) => (
                   <div
                     key={item.id}
-                    className="rounded-2xl border border-[#E78368]/40 bg-[#1A3028]/90 p-5"
+                    className="flex flex-col justify-between gap-4 rounded-2xl border border-[#E78368]/40 bg-[#1A3028]/90 p-5 md:flex-row md:items-center"
                   >
-                    <p className="flex items-center gap-2 font-mono-code text-xs text-[#E78368]">
-                      <AlertTriangle className="size-4" />
-                      {item.id} · Flagged by {item.suspiciousFlag?.flaggedBy}
-                    </p>
-                    <h3 className="mt-1 font-editorial text-2xl text-[#F3EDE0]">
-                      {item.title}
-                    </h3>
-                    <p className="mt-1 text-sm text-[#D9D1C0]">
-                      Reason: {item.suspiciousFlag?.reason}
-                    </p>
+                    <div>
+                      <p className="flex items-center gap-2 font-mono-code text-xs text-[#E78368]">
+                        <AlertTriangle className="size-4" />
+                        <Link
+                          to={`/item/${item.id}`}
+                          className="underline hover:text-[#F3EDE0]"
+                        >
+                          {item.id}
+                        </Link>{" "}
+                        · Flagged by {item.suspiciousFlag?.flaggedBy}
+                      </p>
+                      <h3 className="mt-1 font-editorial text-2xl text-[#F3EDE0]">
+                        {item.title}
+                      </h3>
+                      <p className="mt-1 text-sm text-[#D9D1C0]">
+                        Reason: {item.suspiciousFlag?.reason}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          clearSuspiciousFlag(item.id);
+                          setFeedback(`Cleared moderation flag on ${item.id}.`);
+                        }}
+                      >
+                        <CheckCircle2 className="size-3.5" />
+                        Dismiss Flag
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        onClick={() => {
+                          withdrawReport(item.id);
+                          clearSuspiciousFlag(item.id);
+                          setFeedback(
+                            `Closed report ${item.id} and resolved moderation alert.`
+                          );
+                        }}
+                      >
+                        <Trash2 className="size-3.5" />
+                        Close Listing
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </div>
             )}
           </TabsContent>
 
-          {/* 4. CONTROLLED ROLE MANAGEMENT */}
+          {/* 5. CONTROLLED ROLE MANAGEMENT */}
           <TabsContent value="roles">
             <div className="rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-6">
               <div className="mb-4 flex items-center gap-2">
@@ -479,7 +715,7 @@ export default function AdminDeskPage() {
             </div>
           </TabsContent>
 
-          {/* 5. IMMUTABLE AUDIT LOG */}
+          {/* 6. IMMUTABLE AUDIT LOG */}
           <TabsContent value="audit">
             <div className="rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-6">
               <div className="mb-4 flex items-center gap-2">

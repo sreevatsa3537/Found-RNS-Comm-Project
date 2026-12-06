@@ -282,7 +282,7 @@ const INITIAL_NOTIFICATIONS: NotificationItem[] = [
       "Potential match suggested between your lost earbuds (LST-1088) and found item FND-2041.",
     createdAt: "2026-12-06T11:16:00Z",
     read: false,
-    link: "/explore",
+    link: "/item/FND-2041",
   },
   {
     id: "NTF-2",
@@ -347,6 +347,7 @@ interface FoundContextValue {
   ) => void;
   withdrawReport: (itemId: string) => void;
   flagSuspiciousReport: (itemId: string, reason: string) => void;
+  clearSuspiciousFlag: (itemId: string) => void;
   submitClaim: (
     itemId: string,
     privateEvidence: string,
@@ -487,7 +488,7 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
                 message: `Rule-based engine found ${matches.length} potential match suggestion(s) for ${itemWithMatchStatus.id}.`,
                 createdAt: now,
                 read: false,
-                link: "/explore",
+                link: `/item/${itemWithMatchStatus.id}`,
               },
               ...prev.notifications,
             ]
@@ -572,6 +573,26 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         "REPORT_FLAGGED",
         itemId,
         `Flagged report ${itemId} for moderation review: ${reason}.`
+      ),
+    }));
+  };
+
+  const clearSuspiciousFlag = (itemId: string) => {
+    if (currentUser.role !== "admin" && currentUser.role !== "custodian") return;
+    const now = new Date().toISOString();
+    setState((prev) => ({
+      ...prev,
+      items: prev.items.map((item) =>
+        item.id === itemId
+          ? { ...item, suspiciousFlag: undefined, updatedAt: now }
+          : item
+      ),
+      auditLog: appendAudit(
+        prev.auditLog,
+        currentUser,
+        "REPORT_FLAG_CLEARED",
+        itemId,
+        `Cleared moderation flag on report ${itemId} after custodian review.`
       ),
     }));
   };
@@ -803,7 +824,7 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
           message: `Physical handover confirmed for ${targetClaim.itemId}. Status is now officially Returned.`,
           createdAt: now,
           read: false,
-          link: "/dashboard",
+          link: `/item/${targetClaim.itemId}`,
         },
         ...prev.notifications,
       ],
@@ -884,6 +905,7 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         updateReport,
         withdrawReport,
         flagSuspiciousReport,
+        clearSuspiciousFlag,
         submitClaim,
         markClaimUnderVerification,
         approveClaimForHandover,

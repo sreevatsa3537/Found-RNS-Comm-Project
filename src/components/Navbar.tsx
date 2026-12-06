@@ -29,7 +29,7 @@ export function Navbar() {
   ).length;
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[#F3EDE0]/12 bg-[#142620]/92 backdrop-blur-md">
+    <header className="no-print sticky top-0 z-40 border-b border-[#F3EDE0]/12 bg-[#142620]/92 backdrop-blur-md">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-3.5">
         <Link to="/" className="flex items-baseline gap-2.5 shrink-0">
           <span className="font-script text-3xl leading-none text-[#E78368]">
@@ -61,7 +61,6 @@ export function Navbar() {
         </nav>
 
         <div className="hidden items-center gap-3 md:flex">
-          {/* Demo Role Switcher for testing Student / Faculty / Custodian / Admin flows */}
           <div className="flex items-center gap-1.5 rounded-lg border border-[#F3EDE0]/16 bg-[#0E1D18] px-2.5 py-1.5">
             {currentUser.role === "admin" || currentUser.role === "custodian" ? (
               <Shield className="size-3.5 text-[#E78368]" />
