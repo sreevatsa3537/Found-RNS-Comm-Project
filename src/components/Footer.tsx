@@ -2,8 +2,8 @@ import { Link } from "react-router-dom";
 
 export function Footer() {
   return (
-    <footer className="no-print border-t border-[#F3EDE0]/12 bg-[#0E1D18] py-12">
-      <div className="mx-auto grid max-w-6xl gap-8 px-6 md:grid-cols-3">
+    <footer className="no-print border-t border-[#F3EDE0]/12 bg-[#0E1D18] pt-12 pb-24 md:py-12">
+      <div className="mx-auto grid max-w-6xl gap-8 px-4 sm:px-6 md:grid-cols-3">
         <div>
           <span className="font-script text-4xl text-[#E78368]">Found</span>
           <p className="mt-2 max-w-xs text-xs leading-relaxed text-[#9AA896]">
@@ -17,7 +17,7 @@ export function Footer() {
           <p className="font-mono-code text-[11px] uppercase tracking-widest text-[#F3EDE0]">
             Platform
           </p>
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2 sm:gap-1.5">
             <Link to="/explore" className="hover:text-[#E78368]">
               Explore Campus Listings
             </Link>
@@ -46,7 +46,7 @@ export function Footer() {
         </div>
       </div>
 
-      <div className="mx-auto mt-10 flex max-w-6xl flex-col items-center justify-between gap-2 border-t border-[#F3EDE0]/10 px-6 pt-6 text-[11px] text-[#9AA896] sm:flex-row">
+      <div className="mx-auto mt-10 flex max-w-6xl flex-col items-center justify-between gap-2 border-t border-[#F3EDE0]/10 px-4 pt-6 text-center text-[11px] text-[#9AA896] sm:flex-row sm:px-6 sm:text-left">
         <p>© 2026 FOUND — RNS Institute of Technology, Bengaluru</p>
         <p className="font-mono-code">Forest · Cream · Coral</p>
       </div>

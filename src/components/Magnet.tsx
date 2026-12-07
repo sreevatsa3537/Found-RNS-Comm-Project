@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * Magnet — ReactBits-inspired tactile magnetic wrapper for primary buttons & triggers.
+ * Uses magnetic hover pull on fine pointers (mouse/trackpad) and crisp press feedback on touch.
  */
 interface MagnetProps {
   children: React.ReactNode;
@@ -22,6 +23,7 @@ export function Magnet({
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (prefersReducedMotion || !ref.current) return;
+    if (window.matchMedia("(pointer: coarse)").matches) return;
     const rect = ref.current.getBoundingClientRect();
     const dx = (e.clientX - (rect.left + rect.width / 2)) * strength;
     const dy = (e.clientY - (rect.top + rect.height / 2)) * strength;
@@ -41,6 +43,7 @@ export function Magnet({
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
       animate={prefersReducedMotion ? undefined : offset}
+      whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
       transition={{ type: "spring", stiffness: 260, damping: 18, mass: 0.6 }}
       className={cn("inline-block", className)}
     >

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowUpRight,
   Bell,
@@ -29,13 +30,17 @@ export function Navbar() {
   ).length;
 
   return (
-    <header className="no-print sticky top-0 z-40 border-b border-[#F3EDE0]/12 bg-[#142620]/92 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-3.5">
-        <Link to="/" className="flex items-baseline gap-2.5 shrink-0">
+    <header className="no-print safe-top sticky top-0 z-40 border-b border-[#F3EDE0]/12 bg-[#142620]/94 backdrop-blur-md">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-3.5">
+        <Link
+          to="/"
+          onClick={() => setMobileOpen(false)}
+          className="flex items-baseline gap-2 shrink-0 sm:gap-2.5"
+        >
           <span className="font-script text-3xl leading-none text-[#E78368]">
             Found
           </span>
-          <span className="font-mono-code text-[10px] uppercase tracking-[0.22em] text-[#9AA896]">
+          <span className="font-mono-code text-[10px] uppercase tracking-[0.2em] text-[#9AA896] sm:tracking-[0.22em]">
             RNSIT · BLR
           </span>
         </Link>
@@ -109,57 +114,102 @@ export function Navbar() {
           </Link>
         </div>
 
-        <button
-          type="button"
-          className="rounded-lg border border-[#F3EDE0]/16 p-2 text-[#F3EDE0] md:hidden"
-          onClick={() => setMobileOpen((v) => !v)}
-          aria-label="Toggle navigation menu"
-          aria-expanded={mobileOpen}
-        >
-          {mobileOpen ? <X className="size-5" /> : <Menu className="size-5" />}
-        </button>
+        {/* Mobile Quick Actions */}
+        <div className="flex items-center gap-2 md:hidden">
+          <Link
+            to="/dashboard"
+            onClick={() => setMobileOpen(false)}
+            aria-label={`Notifications (${unreadCount} unread)`}
+            className="relative flex size-10 items-center justify-center rounded-lg border border-[#F3EDE0]/16 text-[#D9D1C0]"
+          >
+            <Bell className="size-4" />
+            {unreadCount > 0 && (
+              <span className="absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-[#E78368] font-mono-code text-[9px] font-bold text-[#12231D]">
+                {unreadCount}
+              </span>
+            )}
+          </Link>
+
+          <button
+            type="button"
+            className="flex size-10 items-center justify-center rounded-lg border border-[#F3EDE0]/16 text-[#F3EDE0] cursor-pointer"
+            onClick={() => setMobileOpen((v) => !v)}
+            aria-label="Toggle navigation menu"
+            aria-expanded={mobileOpen}
+          >
+            {mobileOpen ? <X className="size-5" /> : <Menu className="size-5" />}
+          </button>
+        </div>
       </div>
 
-      {mobileOpen && (
-        <div className="border-t border-[#F3EDE0]/12 bg-[#0E1D18] px-6 py-4 md:hidden">
-          <div className="flex flex-col gap-3">
-            {NAV_LINKS.map((link) => (
+      <AnimatePresence>
+        {mobileOpen && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden border-t border-[#F3EDE0]/12 bg-[#0E1D18] md:hidden"
+          >
+            <div className="flex flex-col gap-1 px-4 py-4">
+              {NAV_LINKS.map((link) => (
+                <Link
+                  key={link.to}
+                  to={link.to}
+                  onClick={() => setMobileOpen(false)}
+                  className={cn(
+                    "flex min-h-[44px] items-center justify-between rounded-xl px-3 text-sm font-medium transition-colors",
+                    pathname === link.to
+                      ? "bg-[#E78368]/12 text-[#E78368]"
+                      : "text-[#F3EDE0] active:bg-[#F3EDE0]/8"
+                  )}
+                >
+                  <span>{link.label}</span>
+                  <ArrowUpRight className="size-3.5 opacity-60" />
+                </Link>
+              ))}
+
+              <div className="mt-2 border-t border-[#F3EDE0]/10 pt-3">
+                <p className="mb-1.5 flex items-center gap-1.5 font-mono-code text-[10px] uppercase tracking-wider text-[#9AA896]">
+                  {currentUser.role === "admin" ||
+                  currentUser.role === "custodian" ? (
+                    <Shield className="size-3 text-[#E78368]" />
+                  ) : (
+                    <UserCheck className="size-3 text-[#9AA896]" />
+                  )}
+                  Switch Active Campus Account
+                </p>
+                <select
+                  aria-label="Switch active campus account"
+                  value={currentUser.id}
+                  onChange={(e) => {
+                    switchDemoUser(e.target.value);
+                    setMobileOpen(false);
+                  }}
+                  className="h-11 w-full rounded-lg border border-[#F3EDE0]/18 bg-[#142620] px-3 font-mono-code text-sm text-[#F3EDE0]"
+                >
+                  {users.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name} ({u.role})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <Link
-                key={link.to}
-                to={link.to}
+                to="/report"
                 onClick={() => setMobileOpen(false)}
-                className={cn(
-                  "py-1.5 text-sm font-medium",
-                  pathname === link.to ? "text-[#E78368]" : "text-[#F3EDE0]"
-                )}
+                className="pt-3"
               >
-                {link.label}
+                <Button size="lg" className="w-full">
+                  Report Lost or Found
+                  <ArrowUpRight className="size-4" />
+                </Button>
               </Link>
-            ))}
-
-            <div className="pt-2 border-t border-[#F3EDE0]/10">
-              <p className="mb-1.5 font-mono-code text-[10px] uppercase tracking-wider text-[#9AA896]">
-                Switch Active Account
-              </p>
-              <select
-                value={currentUser.id}
-                onChange={(e) => switchDemoUser(e.target.value)}
-                className="w-full rounded-lg border border-[#F3EDE0]/18 bg-[#142620] px-3 py-2 font-mono-code text-xs text-[#F3EDE0]"
-              >
-                {users.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name} ({u.role})
-                  </option>
-                ))}
-              </select>
             </div>
-
-            <Link to="/report" onClick={() => setMobileOpen(false)} className="pt-2">
-              <Button className="w-full">Report an Item</Button>
-            </Link>
-          </div>
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </header>
   );
 }

@@ -2,7 +2,8 @@ import React, { useEffect, useRef } from "react";
 import { useReducedMotion } from "motion/react";
 
 /**
- * ClickSpark — ReactBits-inspired restrained archival coral ink-fleck click feedback.
+ * ClickSpark — ReactBits-inspired restrained archival coral ink-fleck click/tap feedback.
+ * DPR-scaled for sharp rendering on high-DPI phones and desktop displays.
  */
 interface Spark {
   x: number;
@@ -37,16 +38,25 @@ export function ClickSpark({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    let cssW = 0;
+    let cssH = 0;
+
     const resize = () => {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      cssW = window.innerWidth;
+      cssH = window.innerHeight;
+      canvas.width = Math.floor(cssW * dpr);
+      canvas.height = Math.floor(cssH * dpr);
+      canvas.style.width = `${cssW}px`;
+      canvas.style.height = `${cssH}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
     window.addEventListener("resize", resize);
 
     let rafId = 0;
     const render = (now: number) => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.clearRect(0, 0, cssW, cssH);
 
       sparksRef.current = sparksRef.current.filter((spark) => {
         const elapsed = now - spark.startTime;

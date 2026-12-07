@@ -3,7 +3,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
 
 /**
- * ElasticLettering — Interactive grab, stretch & fling headline.
+ * ElasticLettering — Interactive grab, stretch & fling headline (desktop mouse + mobile touch).
  * Configured for React Bits Pro (`@reactbits-starter/elastic-lettering-tw`):
  * Run `npx shadcn@latest add @reactbits-starter/elastic-lettering-tw` with your
  * REACTBITS_LICENSE_KEY to swap in the upstream Pro registry build directly.
@@ -41,6 +41,11 @@ export default function ElasticLettering({
   const clamp = (val: number, limit: number) =>
     Math.max(-limit, Math.min(limit, val));
 
+  const getEffectiveStretch = () =>
+    typeof window !== "undefined" && window.innerWidth < 640
+      ? Math.min(maxStretch, 56)
+      : maxStretch;
+
   const handlePointerDown = (
     e: React.PointerEvent<HTMLSpanElement>,
     index: number
@@ -62,11 +67,11 @@ export default function ElasticLettering({
     const vy = ((e.clientY - lastMoveRef.current.y) / dt) * 180;
     lastMoveRef.current = { x: e.clientX, y: e.clientY, time: now };
 
-    // Rubber-band resistance curve
+    const limit = getEffectiveStretch();
     const rawX = e.clientX - originRef.current.x;
     const rawY = e.clientY - originRef.current.y;
-    const dx = clamp(rawX * 0.88, maxStretch);
-    const dy = clamp(rawY * 0.88, maxStretch);
+    const dx = clamp(rawX * 0.88, limit);
+    const dy = clamp(rawY * 0.88, limit);
 
     setFlingVelocity({
       x: clamp(vx, 320),
@@ -82,11 +87,12 @@ export default function ElasticLettering({
   };
 
   const stretchMagnitude = Math.hypot(dragOffset.x, dragOffset.y);
+  const limit = getEffectiveStretch();
 
   return (
     <div
       className={cn(
-        "relative inline-flex flex-wrap justify-center select-none touch-none",
+        "relative inline-flex max-w-full flex-wrap justify-center select-none touch-pan-y",
         className
       )}
       aria-label={text}
@@ -113,10 +119,10 @@ export default function ElasticLettering({
           const influence = Math.exp(-(dist * dist) / 8.5);
           x = dragOffset.x * influence;
           y = dragOffset.y * influence;
-          rotate = (dragOffset.x / maxStretch) * 15 * influence;
-          skewX = -(dragOffset.x / maxStretch) * 10 * influence;
-          scaleY = 1 + (Math.abs(dragOffset.y) / maxStretch) * 0.26 * influence;
-          scaleX = 1 + (Math.abs(dragOffset.x) / maxStretch) * 0.14 * influence;
+          rotate = (dragOffset.x / limit) * 15 * influence;
+          skewX = -(dragOffset.x / limit) * 10 * influence;
+          scaleY = 1 + (Math.abs(dragOffset.y) / limit) * 0.26 * influence;
+          scaleX = 1 + (Math.abs(dragOffset.x) / limit) * 0.14 * influence;
         }
 
         const isActive = dragIndex === i;
@@ -149,7 +155,7 @@ export default function ElasticLettering({
                 : { y: -5, color: "#E78368", transition: { duration: 0.16 } }
             }
             className={cn(
-              "relative inline-block cursor-grab active:cursor-grabbing will-change-transform",
+              "relative inline-block touch-none cursor-grab active:cursor-grabbing will-change-transform",
               isActive && "text-[#E78368]"
             )}
           >

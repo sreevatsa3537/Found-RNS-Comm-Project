@@ -46,7 +46,7 @@ export function TabsList({
     <div
       role="tablist"
       className={cn(
-        "inline-flex flex-wrap items-center gap-1 rounded-xl border border-[#F3EDE0]/14 bg-[#0E1D18]/90 p-1",
+        "no-scrollbar flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-xl border border-[#F3EDE0]/14 bg-[#0E1D18]/90 p-1 sm:inline-flex sm:flex-wrap",
         className
       )}
     >
@@ -75,7 +75,7 @@ export function TabsTrigger({
       aria-selected={isActive}
       onClick={() => ctx.onValueChange(value)}
       className={cn(
-        "inline-flex items-center justify-center rounded-lg px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer",
+        "inline-flex min-h-[38px] shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer",
         isActive
           ? "bg-[#E78368] text-[#12231D] shadow-sm"
           : "text-[#B4BFB0] hover:text-[#F3EDE0]",

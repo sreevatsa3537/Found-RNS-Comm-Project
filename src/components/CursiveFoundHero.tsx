@@ -23,7 +23,7 @@ export function CursiveFoundHero({
   return (
     <div
       className={cn(
-        "relative inline-flex flex-col select-none",
+        "relative inline-flex max-w-full flex-col select-none",
         isCentered ? "items-center" : "items-start"
       )}
     >
@@ -32,7 +32,7 @@ export function CursiveFoundHero({
       <svg
         key={replayKey}
         viewBox="0 0 600 228"
-        className="w-[min(92vw,660px)] h-auto overflow-visible"
+        className="w-[min(92vw,660px)] max-w-full h-auto overflow-visible"
         role="img"
         aria-label="Found written continuously in terracotta coral cursive calligraphy"
       >
@@ -174,7 +174,7 @@ export function CursiveFoundHero({
         <button
           type="button"
           onClick={() => setReplayKey((k) => k + 1)}
-          className="no-print mt-1 inline-flex items-center gap-1.5 font-mono-code text-[11px] uppercase tracking-[0.22em] text-[#9AA896] transition-colors hover:text-[#E78368] cursor-pointer"
+          className="no-print mt-1 inline-flex min-h-[36px] items-center gap-1.5 px-2 font-mono-code text-[11px] uppercase tracking-[0.22em] text-[#9AA896] transition-colors hover:text-[#E78368] cursor-pointer"
           aria-label="Replay cursive Found calligraphy animation"
         >
           <RotateCcw className="size-3" />
