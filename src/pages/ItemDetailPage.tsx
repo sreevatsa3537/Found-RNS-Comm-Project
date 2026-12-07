@@ -84,24 +84,26 @@ export default function ItemDetailPage() {
 
   if (!item) {
     return (
-      <div className="min-h-screen forest-ledger-bg py-24">
-        <div className="mx-auto max-w-xl px-6 text-center">
+      <div className="min-h-screen forest-ledger-bg py-16 sm:py-24">
+        <div className="mx-auto max-w-xl px-4 text-center sm:px-6">
           <p className="font-mono-code text-xs uppercase tracking-[0.22em] text-[#E78368]">
             Item Passport Unavailable
           </p>
-          <h1 className="mt-2 font-editorial text-4xl font-semibold text-[#F3EDE0]">
+          <h1 className="mt-2 font-editorial text-3xl font-semibold text-[#F3EDE0] sm:text-4xl">
             Report {id ?? ""} was not found.
           </h1>
           <p className="mt-3 text-sm text-[#B4BFB0]">
             The QR tag or reference link may have expired or belongs to a
             cleared session.
           </p>
-          <div className="mt-6 flex justify-center gap-3">
-            <Link to="/explore">
-              <Button>Explore Campus Listings</Button>
+          <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
+            <Link to="/explore" className="w-full sm:w-auto">
+              <Button className="w-full sm:w-auto">Explore Campus Listings</Button>
             </Link>
-            <Link to="/">
-              <Button variant="outline">Back Home</Button>
+            <Link to="/" className="w-full sm:w-auto">
+              <Button variant="outline" className="w-full sm:w-auto">
+                Back Home
+              </Button>
             </Link>
           </div>
         </div>
@@ -161,32 +163,42 @@ export default function ItemDetailPage() {
   };
 
   return (
-    <div className="min-h-screen forest-ledger-bg py-12">
-      <div className="mx-auto max-w-6xl px-6">
-        <div className="no-print mb-6 flex flex-wrap items-center justify-between gap-3">
+    <div className="min-h-screen forest-ledger-bg py-8 sm:py-12">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6">
+        <div className="no-print mb-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <Link
             to="/explore"
-            className="inline-flex items-center gap-1.5 font-mono-code text-xs uppercase tracking-wider text-[#B4BFB0] hover:text-[#E78368]"
+            className="inline-flex min-h-[36px] items-center gap-1.5 font-mono-code text-xs uppercase tracking-wider text-[#B4BFB0] hover:text-[#E78368]"
           >
             <ArrowLeft className="size-3.5" />
             Back to Campus Directory
           </Link>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={handleCopy}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-10 flex-1 sm:h-8 sm:flex-none"
+              onClick={handleCopy}
+            >
               {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-              {copied ? "Link Copied" : "Copy Passport Link"}
+              {copied ? "Link Copied" : "Copy Link"}
             </Button>
-            <Button size="sm" variant="cream" onClick={() => window.print()}>
+            <Button
+              size="sm"
+              variant="cream"
+              className="h-10 flex-1 sm:h-8 sm:flex-none"
+              onClick={() => window.print()}
+            >
               <Printer className="size-3.5" />
               Print Passport
             </Button>
           </div>
         </div>
 
-        <div className="grid gap-8 lg:grid-cols-12">
+        <div className="grid gap-6 sm:gap-8 lg:grid-cols-12">
           {/* Primary Passport Card */}
           <div className="space-y-6 lg:col-span-8">
-            <div className="print-card rounded-2xl border border-[#F3EDE0]/16 bg-[#1A3028]/92 p-6 sm:p-8">
+            <div className="print-card rounded-2xl border border-[#F3EDE0]/16 bg-[#1A3028]/92 p-5 sm:p-8">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono-code text-sm font-semibold text-[#E78368]">
@@ -212,7 +224,7 @@ export default function ItemDetailPage() {
                 </span>
               </div>
 
-              <h1 className="mt-4 font-editorial text-4xl font-semibold text-[#F3EDE0] sm:text-5xl">
+              <h1 className="mt-4 font-editorial text-3xl font-semibold text-[#F3EDE0] sm:text-5xl">
                 {item.title}
               </h1>
 
@@ -220,24 +232,24 @@ export default function ItemDetailPage() {
                 <img
                   src={item.photoUrl}
                   alt={item.title}
-                  className="mt-6 max-h-80 w-full rounded-xl border border-[#F3EDE0]/14 object-cover"
+                  className="mt-5 max-h-72 w-full rounded-xl border border-[#F3EDE0]/14 object-cover sm:mt-6 sm:max-h-80"
                 />
               )}
 
-              <p className="mt-5 text-base leading-relaxed text-[#D9D1C0]">
+              <p className="mt-4 text-sm leading-relaxed text-[#D9D1C0] sm:mt-5 sm:text-base">
                 {item.description}
               </p>
 
-              <div className="mt-6 grid gap-3 rounded-xl border border-[#F3EDE0]/12 bg-[#0E1D18]/80 p-4 text-xs text-[#D9D1C0] sm:grid-cols-2">
+              <div className="mt-5 grid gap-3 rounded-xl border border-[#F3EDE0]/12 bg-[#0E1D18]/80 p-4 text-xs text-[#D9D1C0] sm:mt-6 sm:grid-cols-2">
                 <p className="flex items-center gap-2">
-                  <MapPin className="size-4 text-[#E78368] shrink-0" />
+                  <MapPin className="size-4 shrink-0 text-[#E78368]" />
                   <span>
                     <strong className="text-[#F3EDE0]">Zone:</strong>{" "}
                     {item.location} ({item.locationDetail})
                   </span>
                 </p>
                 <p className="flex items-center gap-2">
-                  <Calendar className="size-4 text-[#9AA896] shrink-0" />
+                  <Calendar className="size-4 shrink-0 text-[#9AA896]" />
                   <span>
                     <strong className="text-[#F3EDE0]">Logged:</strong>{" "}
                     {item.date} at {item.time}
@@ -254,7 +266,7 @@ export default function ItemDetailPage() {
               </div>
 
               {/* Handover Rule Lifecycle Stepper */}
-              <div className="mt-7">
+              <div className="mt-6 sm:mt-7">
                 <p className="mb-3 font-mono-code text-[11px] uppercase tracking-wider text-[#9AA896]">
                   Verified Custody Lifecycle
                 </p>
@@ -286,7 +298,7 @@ export default function ItemDetailPage() {
               {/* Privacy-First Sealed Proof Panel */}
               <div className="rounded-xl border border-[#9AA896]/25 bg-[#0E1D18]/85 p-4">
                 <p className="flex items-center gap-1.5 font-mono-code text-[11px] uppercase tracking-wider text-[#E78368]">
-                  <Lock className="size-3.5" />
+                  <Lock className="size-3.5 shrink-0" />
                   Sealed Ownership Proof
                 </p>
                 {canViewSealedProof ? (
@@ -312,11 +324,12 @@ export default function ItemDetailPage() {
               )}
 
               {/* Actions */}
-              <div className="no-print mt-6 flex flex-wrap items-center gap-3">
+              <div className="no-print mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
                 {item.type === "found" &&
                   item.status !== "Returned" &&
                   item.status !== "Closed/Withdrawn" && (
                     <Button
+                      className="h-11 w-full sm:h-10 sm:w-auto"
                       onClick={() => {
                         setClaimOpen(true);
                         setClaimMsg(null);
@@ -329,10 +342,12 @@ export default function ItemDetailPage() {
 
                 {item.status === "Returned" && item.handoverRecord && (
                   <div className="flex items-center gap-2 text-xs text-[#9AA896]">
-                    <CheckCircle2 className="size-4 text-[#E78368]" />
-                    Physical collection confirmed by{" "}
-                    {item.handoverRecord.returnedConfirmedBy} at{" "}
-                    {item.handoverRecord.handoverDesk}.
+                    <CheckCircle2 className="size-4 shrink-0 text-[#E78368]" />
+                    <span>
+                      Physical collection confirmed by{" "}
+                      {item.handoverRecord.returnedConfirmedBy} at{" "}
+                      {item.handoverRecord.handoverDesk}.
+                    </span>
                   </div>
                 )}
 
@@ -340,7 +355,7 @@ export default function ItemDetailPage() {
                   variant="outline"
                   size="sm"
                   onClick={() => setFlagOpen(true)}
-                  className="ml-auto"
+                  className="h-10 w-full sm:ml-auto sm:h-8 sm:w-auto"
                 >
                   <Flag className="size-3.5" />
                   Flag Listing
@@ -350,9 +365,9 @@ export default function ItemDetailPage() {
 
             {/* Potential Match Suggestions */}
             {suggestions.length > 0 && (
-              <div className="no-print rounded-2xl border border-[#E78368]/30 bg-[#1A3028]/90 p-6">
+              <div className="no-print rounded-2xl border border-[#E78368]/30 bg-[#1A3028]/90 p-5 sm:p-6">
                 <p className="flex items-center gap-1.5 font-mono-code text-xs uppercase tracking-wider text-[#E78368]">
-                  <Sparkles className="size-3.5" />
+                  <Sparkles className="size-3.5 shrink-0" />
                   Rule-Based Potential Match Suggestions ({suggestions.length})
                 </p>
                 <p className="mt-1 text-xs text-[#B4BFB0]">
@@ -367,7 +382,7 @@ export default function ItemDetailPage() {
                       to={`/item/${m.candidate.id}`}
                       className="block rounded-xl border border-[#F3EDE0]/14 bg-[#0E1D18]/85 p-4 transition-colors hover:border-[#E78368]/60"
                     >
-                      <div className="flex items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-mono-code text-xs text-[#E78368]">
                           {m.candidate.id} · {m.candidate.type.toUpperCase()}
                         </span>
@@ -386,7 +401,7 @@ export default function ItemDetailPage() {
             )}
 
             {/* Scoped Audit History */}
-            <div className="no-print rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/80 p-6">
+            <div className="no-print rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/80 p-5 sm:p-6">
               <p className="flex items-center gap-2 font-mono-code text-xs uppercase tracking-wider text-[#F3EDE0]">
                 <ClipboardList className="size-3.5 text-[#E78368]" />
                 Item Audit History ({itemAudit.length})
@@ -420,16 +435,16 @@ export default function ItemDetailPage() {
 
           {/* Right Rail: Printable QR Passport Tag */}
           <div className="lg:col-span-4">
-            <div className="print-card cream-paper-surface sticky top-24 rounded-2xl border-2 border-[#E5DCC9] p-6 text-[#142620] shadow-2xl">
+            <div className="print-card cream-paper-surface mx-auto max-w-sm rounded-2xl border-2 border-[#E5DCC9] p-6 text-[#142620] shadow-2xl lg:sticky lg:top-24 lg:max-w-none">
               <div className="flex items-center justify-between border-b border-[#142620]/15 pb-3">
                 <span className="font-script text-3xl text-[#D66B4F]">Found</span>
                 <Badge variant="forest">ITEM PASSPORT</Badge>
               </div>
 
-              <div className="my-5 flex justify-center rounded-xl border border-[#142620]/12 bg-[#FAF7F0] p-5">
+              <div className="my-5 flex justify-center rounded-xl border border-[#142620]/12 bg-[#FAF7F0] p-4 sm:p-5">
                 <QRCodeSVG
                   value={passportUrl}
-                  size={180}
+                  size={172}
                   bgColor="#FAF7F0"
                   fgColor="#142620"
                   level="M"
@@ -471,13 +486,16 @@ export default function ItemDetailPage() {
           {claimMsg ? (
             <div className="space-y-4 rounded-xl border border-[#9AA896]/30 bg-[#0E1D18] p-5">
               <p className="text-sm text-[#F3EDE0]">{claimMsg}</p>
-              <div className="flex gap-2">
-                <Link to="/dashboard">
-                  <Button size="sm">Track in Dashboard</Button>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Link to="/dashboard" className="w-full sm:w-auto">
+                  <Button size="sm" className="w-full sm:w-auto">
+                    Track in Dashboard
+                  </Button>
                 </Link>
                 <Button
                   size="sm"
                   variant="outline"
+                  className="w-full sm:w-auto"
                   onClick={() => setClaimOpen(false)}
                 >
                   Close
@@ -515,15 +533,18 @@ export default function ItemDetailPage() {
                   placeholder="Optional wear marks, approximate time misplaced..."
                 />
               </div>
-              <div className="flex justify-end gap-2">
+              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                 <Button
                   type="button"
                   variant="outline"
+                  className="w-full sm:w-auto"
                   onClick={() => setClaimOpen(false)}
                 >
                   Cancel
                 </Button>
-                <Button type="submit">Submit Sealed Claim</Button>
+                <Button type="submit" className="w-full sm:w-auto">
+                  Submit Sealed Claim
+                </Button>
               </div>
             </form>
           )}
@@ -547,15 +568,20 @@ export default function ItemDetailPage() {
               onChange={(e) => setFlagReason(e.target.value)}
               placeholder="Reason for moderator review..."
             />
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Button
                 type="button"
                 variant="outline"
+                className="w-full sm:w-auto"
                 onClick={() => setFlagOpen(false)}
               >
                 Cancel
               </Button>
-              <Button type="submit" variant="destructive">
+              <Button
+                type="submit"
+                variant="destructive"
+                className="w-full sm:w-auto"
+              >
                 Submit Flag
               </Button>
             </div>

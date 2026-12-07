@@ -102,9 +102,9 @@ export default function AdminDeskPage() {
 
   if (!isAuthorized) {
     return (
-      <div className="min-h-screen forest-ledger-bg py-20">
-        <div className="mx-auto max-w-xl px-6">
-          <div className="rounded-2xl border border-[#E78368]/35 bg-[#1A3028]/95 p-8 text-center">
+      <div className="min-h-screen forest-ledger-bg py-14 sm:py-20">
+        <div className="mx-auto max-w-xl px-4 sm:px-6">
+          <div className="rounded-2xl border border-[#E78368]/35 bg-[#1A3028]/95 p-6 text-center sm:p-8">
             <ShieldAlert className="mx-auto size-10 text-[#E78368]" />
             <h1 className="mt-4 font-editorial text-3xl font-semibold text-[#F3EDE0]">
               Custodian &amp; Admin Access Only
@@ -118,8 +118,9 @@ export default function AdminDeskPage() {
               and role assignments are restricted to RNSIT Custodians and Campus
               Administrators.
             </p>
-            <p className="mt-4 rounded-xl border border-[#F3EDE0]/14 bg-[#0E1D18] p-3 font-mono-code text-xs text-[#9AA896]">
-              Demo Tip: Use the account switcher in the top bar to switch to{" "}
+            <p className="mt-4 rounded-xl border border-[#F3EDE0]/14 bg-[#0E1D18] p-3 font-mono-code text-xs leading-relaxed text-[#9AA896]">
+              Demo Tip: Open the top menu (or account switcher on desktop) and
+              switch to{" "}
               <span className="text-[#E78368]">Ramesh Gowda (custodian)</span>{" "}
               or{" "}
               <span className="text-[#E78368]">
@@ -146,14 +147,14 @@ export default function AdminDeskPage() {
   const flaggedItems = items.filter((i) => i.suspiciousFlag?.flagged);
 
   return (
-    <div className="min-h-screen forest-ledger-bg py-12">
-      <div className="mx-auto max-w-6xl px-6">
-        <div className="mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-end">
+    <div className="min-h-screen forest-ledger-bg py-8 sm:py-12">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6">
+        <div className="mb-6 flex flex-col justify-between gap-4 sm:mb-8 md:flex-row md:items-end">
           <div>
             <p className="font-mono-code text-xs uppercase tracking-[0.22em] text-[#E78368]">
               Operational Control · {currentUser.role.toUpperCase()}
             </p>
-            <h1 className="mt-1 font-editorial text-4xl font-semibold text-[#F3EDE0] sm:text-5xl">
+            <h1 className="mt-1 font-editorial text-3xl font-semibold text-[#F3EDE0] sm:text-5xl">
               Custodian &amp; Administration Desk
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-[#B4BFB0]">
@@ -162,55 +163,55 @@ export default function AdminDeskPage() {
               as distinct audited events.
             </p>
           </div>
-          <Badge variant="cream">
+          <Badge variant="cream" className="self-start">
             Found Recovery Rate: {analytics.recoveryRate}%
           </Badge>
         </div>
 
         {feedback && (
-          <div className="mb-6 flex items-center justify-between rounded-xl border border-[#E78368]/40 bg-[#0E1D18] px-4 py-3 text-sm text-[#F3EDE0]">
-            <span>{feedback}</span>
+          <div className="mb-6 flex items-start justify-between gap-3 rounded-xl border border-[#E78368]/40 bg-[#0E1D18] px-4 py-3 text-sm text-[#F3EDE0]">
+            <span className="leading-relaxed">{feedback}</span>
             <button
               type="button"
               onClick={() => setFeedback(null)}
-              className="font-mono-code text-xs text-[#E78368] cursor-pointer"
+              className="shrink-0 font-mono-code text-xs text-[#E78368] cursor-pointer"
             >
               Dismiss
             </button>
           </div>
         )}
 
-        {/* Overview KPI Row */}
-        <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/90 p-5">
-            <p className="font-mono-code text-[11px] uppercase text-[#9AA896]">
+        {/* Overview KPI Row — 2x2 compact grid on mobile, 4-col on desktop */}
+        <div className="mb-6 grid grid-cols-2 gap-3 sm:mb-8 sm:gap-4 lg:grid-cols-4">
+          <div className="rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/90 p-4 sm:p-5">
+            <p className="font-mono-code text-[10px] uppercase text-[#9AA896] sm:text-[11px]">
               Pending Claims
             </p>
-            <p className="mt-2 font-editorial text-4xl font-semibold text-[#E78368]">
+            <p className="mt-1.5 font-editorial text-3xl font-semibold text-[#E78368] sm:mt-2 sm:text-4xl">
               {pendingClaims.length}
             </p>
           </div>
-          <div className="rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/90 p-5">
-            <p className="font-mono-code text-[11px] uppercase text-[#9AA896]">
-              Awaiting Physical Pickup
+          <div className="rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/90 p-4 sm:p-5">
+            <p className="font-mono-code text-[10px] uppercase text-[#9AA896] sm:text-[11px]">
+              Awaiting Pickup
             </p>
-            <p className="mt-2 font-editorial text-4xl font-semibold text-[#F3EDE0]">
+            <p className="mt-1.5 font-editorial text-3xl font-semibold text-[#F3EDE0] sm:mt-2 sm:text-4xl">
               {awaitingPhysicalPickup.length}
             </p>
           </div>
-          <div className="rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/90 p-5">
-            <p className="font-mono-code text-[11px] uppercase text-[#9AA896]">
+          <div className="rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/90 p-4 sm:p-5">
+            <p className="font-mono-code text-[10px] uppercase text-[#9AA896] sm:text-[11px]">
               Confirmed Returns
             </p>
-            <p className="mt-2 font-editorial text-4xl font-semibold text-[#9AA896]">
+            <p className="mt-1.5 font-editorial text-3xl font-semibold text-[#9AA896] sm:mt-2 sm:text-4xl">
               {analytics.returnedTotal}
             </p>
           </div>
-          <div className="rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/90 p-5">
-            <p className="font-mono-code text-[11px] uppercase text-[#9AA896]">
+          <div className="rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/90 p-4 sm:p-5">
+            <p className="font-mono-code text-[10px] uppercase text-[#9AA896] sm:text-[11px]">
               Flagged Reports
             </p>
-            <p className="mt-2 font-editorial text-4xl font-semibold text-[#F5C3B4]">
+            <p className="mt-1.5 font-editorial text-3xl font-semibold text-[#F5C3B4] sm:mt-2 sm:text-4xl">
               {flaggedItems.length}
             </p>
           </div>
@@ -219,35 +220,35 @@ export default function AdminDeskPage() {
         <Tabs defaultValue="verification">
           <TabsList>
             <TabsTrigger value="verification">
-              Claim Verification ({pendingClaims.length})
+              Verification ({pendingClaims.length})
             </TabsTrigger>
             <TabsTrigger value="handover">
-              Physical Handover Desk ({awaitingPhysicalPickup.length})
+              Handover Desk ({awaitingPhysicalPickup.length})
             </TabsTrigger>
-            <TabsTrigger value="analytics">Recovery Analytics</TabsTrigger>
+            <TabsTrigger value="analytics">Analytics</TabsTrigger>
             <TabsTrigger value="moderation">
               Moderation ({flaggedItems.length})
             </TabsTrigger>
-            <TabsTrigger value="roles">Roles &amp; Access</TabsTrigger>
+            <TabsTrigger value="roles">Roles</TabsTrigger>
             <TabsTrigger value="audit">
-              Audit Trail ({auditLog.length})
+              Audit ({auditLog.length})
             </TabsTrigger>
           </TabsList>
 
           {/* 1. CLAIM VERIFICATION QUEUE */}
           <TabsContent value="verification">
             {pendingClaims.length === 0 ? (
-              <div className="rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/60 p-10 text-center text-sm text-[#B4BFB0]">
+              <div className="rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/60 p-8 text-center text-sm text-[#B4BFB0] sm:p-10">
                 No pending ownership claims in the verification queue.
               </div>
             ) : (
-              <div className="space-y-6">
+              <div className="space-y-5 sm:space-y-6">
                 {pendingClaims.map((claim) => {
                   const item = items.find((i) => i.id === claim.itemId);
                   return (
                     <div
                       key={claim.id}
-                      className="rounded-2xl border border-[#F3EDE0]/16 bg-[#1A3028]/95 p-6"
+                      className="rounded-2xl border border-[#F3EDE0]/16 bg-[#1A3028]/95 p-5 sm:p-6"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
@@ -274,7 +275,7 @@ export default function AdminDeskPage() {
                       <div className="mt-5 grid gap-4 md:grid-cols-2">
                         <div className="rounded-xl border border-[#9AA896]/25 bg-[#0E1D18] p-4">
                           <p className="flex items-center gap-1.5 font-mono-code text-[10px] uppercase tracking-wider text-[#9AA896]">
-                            <Lock className="size-3" />
+                            <Lock className="size-3 shrink-0" />
                             Sealed Finder/Custodian Record
                           </p>
                           <p className="mt-2 text-sm text-[#F3EDE0]">
@@ -284,7 +285,7 @@ export default function AdminDeskPage() {
 
                         <div className="rounded-xl border border-[#E78368]/35 bg-[#0E1D18] p-4">
                           <p className="flex items-center gap-1.5 font-mono-code text-[10px] uppercase tracking-wider text-[#E78368]">
-                            <ShieldCheck className="size-3" />
+                            <ShieldCheck className="size-3 shrink-0" />
                             Claimant&apos;s Private Evidence
                           </p>
                           <p className="mt-2 text-sm text-[#F3EDE0]">
@@ -325,11 +326,12 @@ export default function AdminDeskPage() {
                         />
                       </div>
 
-                      <div className="mt-4 flex flex-wrap gap-2.5">
+                      <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
                         {claim.status === "Submitted" && (
                           <Button
                             size="sm"
                             variant="outline"
+                            className="h-10 w-full sm:h-9 sm:w-auto"
                             onClick={() => {
                               markClaimUnderVerification(claim.id);
                               setFeedback(
@@ -342,6 +344,7 @@ export default function AdminDeskPage() {
                         )}
                         <Button
                           size="sm"
+                          className="h-10 w-full sm:h-9 sm:w-auto"
                           onClick={() => {
                             const desk =
                               handoverDesks[claim.id] ??
@@ -366,6 +369,7 @@ export default function AdminDeskPage() {
                         <Button
                           size="sm"
                           variant="destructive"
+                          className="h-10 w-full sm:h-9 sm:w-auto"
                           onClick={() => {
                             rejectClaim(claim.id, reviewNotes[claim.id] ?? "");
                             setFeedback(
@@ -385,14 +389,14 @@ export default function AdminDeskPage() {
 
           {/* 2. PHYSICAL HANDOVER DESK */}
           <TabsContent value="handover">
-            <div className="mb-4 rounded-xl border border-[#E78368]/30 bg-[#0E1D18] p-4 text-xs text-[#D9D1C0]">
+            <div className="mb-4 rounded-xl border border-[#E78368]/30 bg-[#0E1D18] p-4 text-xs leading-relaxed text-[#D9D1C0]">
               <strong>Handover Rule (PRODUCT.md):</strong> Approved for Handover
               does <em>not</em> mean Returned. Verify the owner&apos;s 6-digit
               Handover PIN in person before confirming physical collection.
             </div>
 
             {awaitingPhysicalPickup.length === 0 ? (
-              <div className="rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/60 p-10 text-center text-sm text-[#B4BFB0]">
+              <div className="rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/60 p-8 text-center text-sm text-[#B4BFB0] sm:p-10">
                 No items currently waiting at the handover desk.
               </div>
             ) : (
@@ -402,7 +406,7 @@ export default function AdminDeskPage() {
                   return (
                     <div
                       key={claim.id}
-                      className="flex flex-col justify-between gap-4 rounded-2xl border border-[#F3EDE0]/16 bg-[#1A3028]/95 p-6 md:flex-row md:items-center"
+                      className="flex flex-col justify-between gap-4 rounded-2xl border border-[#F3EDE0]/16 bg-[#1A3028]/95 p-5 sm:p-6 md:flex-row md:items-center"
                     >
                       <div>
                         <p className="font-mono-code text-xs text-[#E78368]">
@@ -426,8 +430,9 @@ export default function AdminDeskPage() {
                         </p>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                         <Input
+                          inputMode="numeric"
                           value={pinInputs[claim.id] ?? ""}
                           onChange={(e) =>
                             setPinInputs((prev) => ({
@@ -436,9 +441,10 @@ export default function AdminDeskPage() {
                             }))
                           }
                           placeholder="Enter 6-digit PIN"
-                          className="w-40 font-mono-code"
+                          className="w-full font-mono-code sm:w-44"
                         />
                         <Button
+                          className="h-11 w-full sm:h-10 sm:w-auto"
                           onClick={() => {
                             const res = confirmPhysicalHandover(
                               claim.id,
@@ -466,8 +472,8 @@ export default function AdminDeskPage() {
 
           {/* 3. RECOVERY ANALYTICS (PRODUCT.md Phase 2) */}
           <TabsContent value="analytics">
-            <div className="grid gap-6 lg:grid-cols-12">
-              <div className="space-y-5 rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-6 lg:col-span-6">
+            <div className="grid gap-5 sm:gap-6 lg:grid-cols-12">
+              <div className="space-y-5 rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-5 sm:p-6 lg:col-span-6">
                 <div className="flex items-center gap-2">
                   <BarChart3 className="size-4 text-[#E78368]" />
                   <h2 className="font-editorial text-2xl text-[#F3EDE0]">
@@ -477,12 +483,12 @@ export default function AdminDeskPage() {
 
                 <div className="space-y-4">
                   <div>
-                    <div className="mb-1.5 flex justify-between text-xs">
+                    <div className="mb-1.5 flex justify-between gap-2 text-xs">
                       <span className="text-[#D9D1C0]">
                         Found Items Physically Returned ({analytics.returnedTotal} /{" "}
                         {analytics.foundTotal})
                       </span>
-                      <span className="font-mono-code text-[#E78368]">
+                      <span className="shrink-0 font-mono-code text-[#E78368]">
                         {analytics.recoveryRate}%
                       </span>
                     </div>
@@ -493,12 +499,12 @@ export default function AdminDeskPage() {
                   </div>
 
                   <div>
-                    <div className="mb-1.5 flex justify-between text-xs">
+                    <div className="mb-1.5 flex justify-between gap-2 text-xs">
                       <span className="text-[#D9D1C0]">
                         Approved Claims Completed at Desk ({analytics.returnedTotal} /{" "}
                         {analytics.approvedClaims})
                       </span>
-                      <span className="font-mono-code text-[#9AA896]">
+                      <span className="shrink-0 font-mono-code text-[#9AA896]">
                         {analytics.claimToReturnRate}%
                       </span>
                     </div>
@@ -530,7 +536,7 @@ export default function AdminDeskPage() {
                 </div>
               </div>
 
-              <div className="space-y-4 rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-6 lg:col-span-6">
+              <div className="space-y-4 rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-5 sm:p-6 lg:col-span-6">
                 <h2 className="font-editorial text-2xl text-[#F3EDE0]">
                   Campus Zone Hotspots
                 </h2>
@@ -542,9 +548,9 @@ export default function AdminDeskPage() {
                 <div className="space-y-3.5 pt-1">
                   {analytics.byZone.map((z) => (
                     <div key={z.zone}>
-                      <div className="mb-1 flex justify-between text-xs">
+                      <div className="mb-1 flex justify-between gap-2 text-xs">
                         <span className="text-[#F3EDE0]">{z.zone}</span>
-                        <span className="font-mono-code text-[#9AA896]">
+                        <span className="shrink-0 font-mono-code text-[#9AA896]">
                           {z.count} ({z.share}%)
                         </span>
                       </div>
@@ -558,7 +564,7 @@ export default function AdminDeskPage() {
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-6 lg:col-span-12">
+              <div className="rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-5 sm:p-6 lg:col-span-12">
                 <h2 className="font-editorial text-2xl text-[#F3EDE0]">
                   Reports by Category
                 </h2>
@@ -568,11 +574,11 @@ export default function AdminDeskPage() {
                       key={c.category}
                       className="rounded-xl border border-[#F3EDE0]/10 bg-[#0E1D18]/75 p-4"
                     >
-                      <div className="flex items-center justify-between text-xs">
+                      <div className="flex items-center justify-between gap-2 text-xs">
                         <span className="font-medium text-[#F3EDE0]">
                           {c.category}
                         </span>
-                        <span className="font-mono-code text-[#E78368]">
+                        <span className="shrink-0 font-mono-code text-[#E78368]">
                           {c.count} logged
                         </span>
                       </div>
@@ -594,7 +600,7 @@ export default function AdminDeskPage() {
           {/* 4. MODERATION & SUSPICIOUS ACTIVITY */}
           <TabsContent value="moderation">
             {flaggedItems.length === 0 ? (
-              <div className="rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/60 p-10 text-center text-sm text-[#B4BFB0]">
+              <div className="rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/60 p-8 text-center text-sm text-[#B4BFB0] sm:p-10">
                 No flagged reports or suspicious activity alerts.
               </div>
             ) : (
@@ -606,7 +612,7 @@ export default function AdminDeskPage() {
                   >
                     <div>
                       <p className="flex items-center gap-2 font-mono-code text-xs text-[#E78368]">
-                        <AlertTriangle className="size-4" />
+                        <AlertTriangle className="size-4 shrink-0" />
                         <Link
                           to={`/item/${item.id}`}
                           className="underline hover:text-[#F3EDE0]"
@@ -623,10 +629,11 @@ export default function AdminDeskPage() {
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                       <Button
                         size="sm"
                         variant="outline"
+                        className="h-10 w-full sm:h-9 sm:w-auto"
                         onClick={() => {
                           clearSuspiciousFlag(item.id);
                           setFeedback(`Cleared moderation flag on ${item.id}.`);
@@ -638,6 +645,7 @@ export default function AdminDeskPage() {
                       <Button
                         size="sm"
                         variant="destructive"
+                        className="h-10 w-full sm:h-9 sm:w-auto"
                         onClick={() => {
                           withdrawReport(item.id);
                           clearSuspiciousFlag(item.id);
@@ -658,7 +666,7 @@ export default function AdminDeskPage() {
 
           {/* 5. CONTROLLED ROLE MANAGEMENT */}
           <TabsContent value="roles">
-            <div className="rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-6">
+            <div className="rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-5 sm:p-6">
               <div className="mb-4 flex items-center gap-2">
                 <Users className="size-4 text-[#E78368]" />
                 <h2 className="font-editorial text-2xl text-[#F3EDE0]">
@@ -676,9 +684,9 @@ export default function AdminDeskPage() {
                     key={u.id}
                     className="flex flex-col justify-between gap-3 rounded-xl border border-[#F3EDE0]/10 bg-[#0E1D18]/80 p-4 sm:flex-row sm:items-center"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <p className="font-medium text-[#F3EDE0]">{u.name}</p>
-                      <p className="font-mono-code text-xs text-[#9AA896]">
+                      <p className="truncate font-mono-code text-xs text-[#9AA896]">
                         {u.email} · {u.usnOrDept}
                       </p>
                     </div>
@@ -701,7 +709,7 @@ export default function AdminDeskPage() {
                               : res.error ?? "Role update denied."
                           );
                         }}
-                        className="h-9 rounded-lg border border-[#F3EDE0]/18 bg-[#142620] px-3 font-mono-code text-xs text-[#F3EDE0] disabled:opacity-50"
+                        className="h-11 w-full rounded-lg border border-[#F3EDE0]/18 bg-[#142620] px-3 font-mono-code text-sm text-[#F3EDE0] disabled:opacity-50 sm:h-9 sm:w-auto sm:text-xs"
                       >
                         <option value="student">student</option>
                         <option value="faculty">faculty</option>
@@ -717,7 +725,7 @@ export default function AdminDeskPage() {
 
           {/* 6. IMMUTABLE AUDIT LOG */}
           <TabsContent value="audit">
-            <div className="rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-6">
+            <div className="rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-5 sm:p-6">
               <div className="mb-4 flex items-center gap-2">
                 <ClipboardList className="size-4 text-[#E78368]" />
                 <h2 className="font-editorial text-2xl text-[#F3EDE0]">
@@ -735,7 +743,9 @@ export default function AdminDeskPage() {
                       <span className="font-mono-code text-[11px] text-[#E78368]">
                         {entry.action}
                       </span>
-                      <p className="mt-0.5 text-[#F3EDE0]">{entry.summary}</p>
+                      <p className="mt-0.5 leading-relaxed text-[#F3EDE0]">
+                        {entry.summary}
+                      </p>
                     </div>
                     <div className="shrink-0 font-mono-code text-[10px] text-[#9AA896] sm:text-right">
                       <p>

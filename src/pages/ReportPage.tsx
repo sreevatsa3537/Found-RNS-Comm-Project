@@ -103,10 +103,10 @@ export default function ReportPage() {
     const passportUrl = `${window.location.origin}/item/${submitted.id}`;
 
     return (
-      <div className="min-h-screen forest-ledger-bg py-16">
-        <div className="mx-auto max-w-2xl px-6">
-          <div className="print-card cream-paper-surface rounded-2xl border border-[#E5DCC9] p-8 text-[#142620] shadow-2xl">
-            <div className="flex items-center justify-between">
+      <div className="min-h-screen forest-ledger-bg py-10 sm:py-16">
+        <div className="mx-auto max-w-2xl px-4 sm:px-6">
+          <div className="print-card cream-paper-surface rounded-2xl border border-[#E5DCC9] p-5 text-[#142620] shadow-2xl sm:p-8">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <Badge variant="forest">{submitted.id}</Badge>
               <span className="flex items-center gap-1.5 font-mono-code text-xs text-[#27463C]">
                 <CheckCircle2 className="size-4 text-[#D66B4F]" />
@@ -114,7 +114,7 @@ export default function ReportPage() {
               </span>
             </div>
 
-            <h1 className="mt-4 font-editorial text-4xl font-semibold">
+            <h1 className="mt-4 font-editorial text-3xl font-semibold sm:text-4xl">
               Report Recorded.
             </h1>
             <p className="mt-2 text-sm text-[#27463C]">
@@ -123,7 +123,7 @@ export default function ReportPage() {
               live on the campus ledger. Private ownership proof remains sealed.
             </p>
 
-            <div className="mt-6 flex flex-col items-center gap-5 rounded-xl border border-[#142620]/15 bg-[#FAF7F0] p-6 sm:flex-row">
+            <div className="mt-6 flex flex-col items-center gap-5 rounded-xl border border-[#142620]/15 bg-[#FAF7F0] p-5 text-center sm:flex-row sm:p-6 sm:text-left">
               <QRCodeSVG
                 value={passportUrl}
                 size={116}
@@ -151,9 +151,9 @@ export default function ReportPage() {
             </div>
 
             {matches.length > 0 && (
-              <div className="no-print mt-6 rounded-xl border border-[#D66B4F]/40 bg-[#142620] p-5 text-[#F3EDE0]">
+              <div className="no-print mt-6 rounded-xl border border-[#D66B4F]/40 bg-[#142620] p-4 text-[#F3EDE0] sm:p-5">
                 <p className="flex items-center gap-1.5 font-mono-code text-xs uppercase tracking-wider text-[#E78368]">
-                  <Sparkles className="size-3.5" />
+                  <Sparkles className="size-3.5 shrink-0" />
                   {matches.length} Potential Match Suggestion(s) Found
                 </p>
                 <p className="mt-1 text-xs text-[#B4BFB0]">
@@ -167,11 +167,11 @@ export default function ReportPage() {
                       to={`/item/${m.candidate.id}`}
                       className="block rounded-lg border border-[#F3EDE0]/14 bg-[#1A3028] p-3 text-xs transition-colors hover:border-[#E78368]/60"
                     >
-                      <div className="flex justify-between font-medium">
+                      <div className="flex justify-between gap-2 font-medium">
                         <span>
                           {m.candidate.id} · {m.candidate.title}
                         </span>
-                        <span className="font-mono-code text-[#E78368]">
+                        <span className="shrink-0 font-mono-code text-[#E78368]">
                           {m.confidence}%
                         </span>
                       </div>
@@ -184,19 +184,24 @@ export default function ReportPage() {
               </div>
             )}
 
-            <div className="no-print mt-7 flex flex-wrap gap-3">
-              <Link to={`/item/${submitted.id}`}>
-                <Button variant="forest">
+            <div className="no-print mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+              <Link to={`/item/${submitted.id}`} className="w-full sm:w-auto">
+                <Button variant="forest" className="w-full sm:w-auto">
                   Open Item Passport
                   <ArrowUpRight className="size-4" />
                 </Button>
               </Link>
-              <Button variant="outlineDark" onClick={() => window.print()}>
+              <Button
+                variant="outlineDark"
+                className="w-full sm:w-auto"
+                onClick={() => window.print()}
+              >
                 <Printer className="size-4" />
                 Print Receipt
               </Button>
               <Button
                 variant="outlineDark"
+                className="w-full sm:w-auto"
                 onClick={() => {
                   setSubmitted(null);
                   setTitle("");
@@ -215,12 +220,12 @@ export default function ReportPage() {
   }
 
   return (
-    <div className="min-h-screen forest-ledger-bg py-12">
-      <div className="mx-auto max-w-3xl px-6">
+    <div className="min-h-screen forest-ledger-bg py-8 sm:py-12">
+      <div className="mx-auto max-w-3xl px-4 sm:px-6">
         <p className="font-mono-code text-xs uppercase tracking-[0.22em] text-[#E78368]">
           Structured Campus Reporting
         </p>
-        <h1 className="mt-1 font-editorial text-4xl font-semibold text-[#F3EDE0] sm:text-5xl">
+        <h1 className="mt-1 font-editorial text-3xl font-semibold text-[#F3EDE0] sm:text-5xl">
           Report a Lost or Found Item
         </h1>
         <p className="mt-2 text-sm text-[#B4BFB0]">
@@ -237,9 +242,9 @@ export default function ReportPage() {
 
         {/* Live Duplicate Detection Banner (PRODUCT.md Phase 2) */}
         {duplicateAlerts.length > 0 && (
-          <div className="mt-5 rounded-2xl border border-[#E78368]/45 bg-[#0E1D18]/95 p-5">
+          <div className="mt-5 rounded-2xl border border-[#E78368]/45 bg-[#0E1D18]/95 p-4 sm:p-5">
             <p className="flex items-center gap-2 font-mono-code text-xs uppercase tracking-wider text-[#E78368]">
-              <AlertTriangle className="size-4" />
+              <AlertTriangle className="size-4 shrink-0" />
               Possible Duplicate Report Detected
             </p>
             <p className="mt-1 text-xs text-[#B4BFB0]">
@@ -275,20 +280,20 @@ export default function ReportPage() {
 
         <form
           onSubmit={handleSubmit}
-          className="mt-8 space-y-6 rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-6 sm:p-8"
+          className="mt-6 space-y-6 rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-5 sm:mt-8 sm:p-8"
         >
           {/* Separate Lost / Found Flow Toggle */}
           <div>
             <span className="mb-2 block font-mono-code text-xs uppercase tracking-wider text-[#9AA896]">
               Report Type
             </span>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {(["found", "lost"] as const).map((mode) => (
                 <button
                   key={mode}
                   type="button"
                   onClick={() => setType(mode)}
-                  className={`rounded-xl border px-4 py-3 text-left transition-all cursor-pointer ${
+                  className={`rounded-xl border px-4 py-3.5 text-left transition-all cursor-pointer ${
                     type === mode
                       ? "border-[#E78368] bg-[#E78368] text-[#12231D]"
                       : "border-[#F3EDE0]/16 bg-[#0E1D18]/70 text-[#F3EDE0] hover:border-[#F3EDE0]/35"
@@ -339,7 +344,7 @@ export default function ReportPage() {
                 id="rep-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value as ItemCategory)}
-                className="h-10 w-full rounded-lg border border-[#F3EDE0]/18 bg-[#0E1D18]/80 px-3 text-sm text-[#F3EDE0]"
+                className="h-11 sm:h-10 w-full rounded-lg border border-[#F3EDE0]/18 bg-[#0E1D18]/80 px-3 text-base sm:text-sm text-[#F3EDE0]"
               >
                 {ITEM_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
@@ -412,7 +417,7 @@ export default function ReportPage() {
                 id="rep-location"
                 value={location}
                 onChange={(e) => setLocation(e.target.value as CampusZone)}
-                className="h-10 w-full rounded-lg border border-[#F3EDE0]/18 bg-[#0E1D18]/80 px-3 text-sm text-[#F3EDE0]"
+                className="h-11 sm:h-10 w-full rounded-lg border border-[#F3EDE0]/18 bg-[#0E1D18]/80 px-3 text-base sm:text-sm text-[#F3EDE0]"
               >
                 {CAMPUS_ZONES.map((z) => (
                   <option key={z} value={z}>
@@ -477,7 +482,7 @@ export default function ReportPage() {
               htmlFor="rep-private"
               className="flex items-center gap-2 font-mono-code text-xs uppercase tracking-wider text-[#E78368]"
             >
-              <Lock className="size-3.5" />
+              <Lock className="size-3.5 shrink-0" />
               Sealed Private Ownership Proof *
             </label>
             <p className="mt-1 text-xs text-[#9AA896]">
@@ -494,13 +499,13 @@ export default function ReportPage() {
             />
           </div>
 
-          {/* Optional Photo Upload */}
+          {/* Optional Photo Upload (supports direct phone camera capture via accept="image/*") */}
           <div>
             <label
               htmlFor="rep-photo"
               className="mb-1.5 flex items-center gap-2 font-mono-code text-xs uppercase tracking-wider text-[#F3EDE0]"
             >
-              <ImagePlus className="size-3.5 text-[#E78368]" />
+              <ImagePlus className="size-3.5 shrink-0 text-[#E78368]" />
               Item Photo (Optional — avoid showing private ID numbers)
             </label>
             <input
@@ -508,19 +513,19 @@ export default function ReportPage() {
               type="file"
               accept="image/*"
               onChange={handlePhotoChange}
-              className="block w-full text-xs text-[#B4BFB0] file:mr-4 file:rounded-lg file:border-0 file:bg-[#F3EDE0] file:px-4 file:py-2 file:text-xs file:font-semibold file:text-[#142620] hover:file:bg-[#FAF7F0] cursor-pointer"
+              className="block w-full text-xs text-[#B4BFB0] file:mr-3 file:rounded-lg file:border-0 file:bg-[#F3EDE0] file:px-4 file:py-2.5 file:text-xs file:font-semibold file:text-[#142620] hover:file:bg-[#FAF7F0] cursor-pointer"
             />
             {photoUrl && (
               <img
                 src={photoUrl}
                 alt="Uploaded item preview"
-                className="mt-3 h-36 rounded-xl border border-[#F3EDE0]/15 object-cover"
+                className="mt-3 h-40 w-full rounded-xl border border-[#F3EDE0]/15 object-cover sm:w-auto"
               />
             )}
           </div>
 
           <div className="flex justify-end pt-2">
-            <Button type="submit" size="lg">
+            <Button type="submit" size="lg" className="w-full sm:w-auto">
               Submit {type === "found" ? "Found" : "Lost"} Report
             </Button>
           </div>

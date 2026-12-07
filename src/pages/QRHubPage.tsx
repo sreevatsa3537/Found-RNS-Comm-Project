@@ -68,14 +68,14 @@ export default function QRHubPage() {
   };
 
   return (
-    <div className="min-h-screen forest-ledger-bg py-12">
-      <div className="mx-auto max-w-6xl px-6">
-        <div className="no-print mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-end">
+    <div className="min-h-screen forest-ledger-bg py-8 sm:py-12">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6">
+        <div className="no-print mb-6 flex flex-col justify-between gap-4 sm:mb-8 md:flex-row md:items-end">
           <div>
             <p className="font-mono-code text-xs uppercase tracking-[0.22em] text-[#E78368]">
               Campus QR Integrations
             </p>
-            <h1 className="mt-1 font-editorial text-4xl font-semibold text-[#F3EDE0] sm:text-5xl">
+            <h1 className="mt-1 font-editorial text-3xl font-semibold text-[#F3EDE0] sm:text-5xl">
               QR Belonging Tags &amp; Drop-Point Posters
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-[#B4BFB0]">
@@ -84,7 +84,11 @@ export default function QRHubPage() {
               number.
             </p>
           </div>
-          <Button variant="cream" onClick={() => window.print()}>
+          <Button
+            variant="cream"
+            className="w-full md:w-auto"
+            onClick={() => window.print()}
+          >
             <Printer className="size-4" />
             Print Current View
           </Button>
@@ -97,8 +101,8 @@ export default function QRHubPage() {
           </TabsList>
 
           <TabsContent value="personal">
-            <div className="grid items-start gap-8 lg:grid-cols-12">
-              <div className="no-print space-y-4 rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-6 lg:col-span-6">
+            <div className="grid items-start gap-6 sm:gap-8 lg:grid-cols-12">
+              <div className="no-print space-y-4 rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-5 sm:p-6 lg:col-span-6">
                 <h2 className="font-editorial text-2xl font-semibold text-[#F3EDE0]">
                   Configure Privacy-Safe Tag
                 </h2>
@@ -132,7 +136,7 @@ export default function QRHubPage() {
                     id="hub-tag-desk"
                     value={preferredDesk}
                     onChange={(e) => setPreferredDesk(e.target.value)}
-                    className="h-10 w-full rounded-lg border border-[#F3EDE0]/18 bg-[#0E1D18]/80 px-3 text-sm text-[#F3EDE0]"
+                    className="h-11 sm:h-10 w-full rounded-lg border border-[#F3EDE0]/18 bg-[#0E1D18]/80 px-3 text-base sm:text-sm text-[#F3EDE0]"
                   >
                     {CAMPUS_ZONES.map((z) => (
                       <option key={z} value={z}>
@@ -157,7 +161,12 @@ export default function QRHubPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-2 pt-1">
-                  <Button size="sm" variant="outline" onClick={handleCopyLink}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="w-full sm:w-auto"
+                    onClick={handleCopyLink}
+                  >
                     {copied ? (
                       <Check className="size-3.5" />
                     ) : (
@@ -169,7 +178,7 @@ export default function QRHubPage() {
 
                 <div className="rounded-xl border border-[#9AA896]/25 bg-[#0E1D18]/80 p-3.5 text-xs text-[#B4BFB0]">
                   <p className="flex items-center gap-1.5 font-medium text-[#F3EDE0]">
-                    <ShieldCheck className="size-4 text-[#E78368]" />
+                    <ShieldCheck className="size-4 shrink-0 text-[#E78368]" />
                     Zero Personal Contact Exposure
                   </p>
                   <p className="mt-1">
@@ -180,7 +189,7 @@ export default function QRHubPage() {
               </div>
 
               <div className="flex justify-center lg:col-span-6">
-                <div className="print-card cream-paper-surface w-full max-w-sm rounded-2xl border-2 border-[#E5DCC9] p-7 text-[#142620] shadow-2xl">
+                <div className="print-card cream-paper-surface w-full max-w-sm rounded-2xl border-2 border-[#E5DCC9] p-6 text-[#142620] shadow-2xl sm:p-7">
                   <div className="flex items-center justify-between border-b border-[#142620]/15 pb-3">
                     <span className="font-script text-3xl text-[#D66B4F]">
                       Found
@@ -188,10 +197,10 @@ export default function QRHubPage() {
                     <Badge variant="forest">RNSIT TAG</Badge>
                   </div>
 
-                  <div className="my-6 flex justify-center rounded-xl border border-[#142620]/12 bg-[#FAF7F0] p-5">
+                  <div className="my-5 flex justify-center rounded-xl border border-[#142620]/12 bg-[#FAF7F0] p-4 sm:my-6 sm:p-5">
                     <QRCodeSVG
                       value={tagUrl}
-                      size={188}
+                      size={176}
                       bgColor="#FAF7F0"
                       fgColor="#142620"
                       level="M"
@@ -202,7 +211,7 @@ export default function QRHubPage() {
                     {belongingName || "Campus Belonging"}
                   </h3>
                   <p className="mt-1 flex items-center gap-1.5 font-mono-code text-xs text-[#B8543A]">
-                    <MapPin className="size-3.5" />
+                    <MapPin className="size-3.5 shrink-0" />
                     Drop-off: {preferredDesk}
                   </p>
                   <p className="mt-2 text-xs text-[#27463C]">{shortNote}</p>
@@ -212,7 +221,7 @@ export default function QRHubPage() {
           </TabsContent>
 
           <TabsContent value="stations">
-            <div className="print-grid grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            <div className="print-grid grid gap-5 sm:gap-6 md:grid-cols-2 lg:grid-cols-3">
               {QR_STATIONS.map((station) => {
                 const stationUrl = `${window.location.origin}/report?type=found&zone=${encodeURIComponent(
                   station.zone
@@ -220,7 +229,7 @@ export default function QRHubPage() {
                 return (
                   <div
                     key={station.code}
-                    className="print-card cream-paper-surface flex flex-col rounded-2xl border border-[#E5DCC9] p-6 text-[#142620]"
+                    className="print-card cream-paper-surface flex flex-col rounded-2xl border border-[#E5DCC9] p-5 text-[#142620] sm:p-6"
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-mono-code text-xs font-semibold text-[#B8543A]">
@@ -245,7 +254,7 @@ export default function QRHubPage() {
                       />
                     </div>
 
-                    <div className="mt-auto flex items-center justify-between border-t border-[#142620]/12 pt-3 text-[11px] text-[#27463C]">
+                    <div className="mt-auto flex items-center justify-between gap-2 border-t border-[#142620]/12 pt-3 text-[11px] text-[#27463C]">
                       <span className="flex items-center gap-1 font-mono-code">
                         <QrCode className="size-3.5 text-[#D66B4F]" />
                         Scan to log item

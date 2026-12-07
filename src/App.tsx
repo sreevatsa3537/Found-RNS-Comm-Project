@@ -2,6 +2,7 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { FoundProvider } from "@/context/FoundContext";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
+import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { ClickSpark } from "@/components/ClickSpark";
 import { ScrollToTop } from "@/components/ScrollToTop";
 import { SmoothScroll } from "@/components/SmoothScroll";
@@ -21,7 +22,7 @@ export default function App() {
         <ScrollToTop />
         <SmoothScroll />
         <ClickSpark>
-          <div className="flex min-h-screen flex-col bg-[#142620] text-[#F3EDE0]">
+          <div className="flex min-h-dvh flex-col bg-[#142620] text-[#F3EDE0]">
             <Navbar />
             <main className="flex-1">
               <Routes>
@@ -36,6 +37,7 @@ export default function App() {
               </Routes>
             </main>
             <Footer />
+            <MobileBottomNav />
           </div>
         </ClickSpark>
       </FoundProvider>

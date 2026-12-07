@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
 
@@ -45,6 +46,9 @@ export default function ExplorePage() {
   );
   const [zoneFilter, setZoneFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<"all" | ItemStatus>("all");
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(
+    Boolean(searchParams.get("category"))
+  );
 
   const [selectedItem, setSelectedItem] = useState<ItemReport | null>(null);
   const [evidence, setEvidence] = useState("");
@@ -54,12 +58,14 @@ export default function ExplorePage() {
   const [flagItem, setFlagItem] = useState<ItemReport | null>(null);
   const [flagReason, setFlagReason] = useState("");
 
-  const hasActiveFilters =
-    query.trim() !== "" ||
-    typeFilter !== "all" ||
-    categoryFilter !== "all" ||
-    zoneFilter !== "all" ||
-    statusFilter !== "all";
+  const activeFilterCount = [
+    typeFilter !== "all",
+    categoryFilter !== "all",
+    zoneFilter !== "all",
+    statusFilter !== "all",
+  ].filter(Boolean).length;
+
+  const hasActiveFilters = query.trim() !== "" || activeFilterCount > 0;
 
   const clearFilters = () => {
     setQuery("");
@@ -108,15 +114,18 @@ export default function ExplorePage() {
     setFlagReason("");
   };
 
+  const selectClass =
+    "h-11 sm:h-10 w-full rounded-lg border border-[#F3EDE0]/18 bg-[#0E1D18]/80 px-3 text-base sm:text-sm text-[#F3EDE0] md:col-span-2";
+
   return (
-    <div className="min-h-screen forest-ledger-bg py-12">
-      <div className="mx-auto max-w-6xl px-6">
-        <div className="mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-end">
+    <div className="min-h-screen forest-ledger-bg py-8 sm:py-12">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6">
+        <div className="mb-6 flex flex-col justify-between gap-4 sm:mb-8 md:flex-row md:items-end">
           <div>
             <p className="font-mono-code text-xs uppercase tracking-[0.22em] text-[#E78368]">
               Search &amp; Discovery
             </p>
-            <h1 className="mt-1 font-editorial text-4xl font-semibold text-[#F3EDE0] sm:text-5xl">
+            <h1 className="mt-1 font-editorial text-3xl font-semibold text-[#F3EDE0] sm:text-5xl">
               Explore Campus Listings
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-[#B4BFB0]">
@@ -136,10 +145,36 @@ export default function ExplorePage() {
           </div>
         </div>
 
-        {/* Filter Bar */}
-        <div className="mb-8 rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-5">
-          <div className="grid gap-3 md:grid-cols-12">
-            <div className="relative md:col-span-4">
+        {/* Filter Bar — Search + Collapsible Mobile Filters Drawer */}
+        <div className="mb-6 rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-4 sm:mb-8 sm:p-5">
+          <div className="flex items-center gap-2 md:hidden">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute top-3.5 left-3 size-4 text-[#9AA896]" />
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search title, ID, block..."
+                className="pl-9"
+              />
+            </div>
+            <Button
+              type="button"
+              variant={mobileFiltersOpen || activeFilterCount > 0 ? "default" : "outline"}
+              className="h-11 shrink-0 px-3.5"
+              onClick={() => setMobileFiltersOpen((v) => !v)}
+              aria-expanded={mobileFiltersOpen}
+            >
+              <SlidersHorizontal className="size-4" />
+              Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+            </Button>
+          </div>
+
+          <div
+            className={`${
+              mobileFiltersOpen ? "mt-3 grid" : "hidden"
+            } gap-3 md:mt-0 md:grid md:grid-cols-12`}
+          >
+            <div className="relative hidden md:col-span-4 md:block">
               <Search className="pointer-events-none absolute top-3 left-3 size-4 text-[#9AA896]" />
               <Input
                 value={query}
@@ -155,7 +190,7 @@ export default function ExplorePage() {
               onChange={(e) =>
                 setTypeFilter(e.target.value as "all" | "found" | "lost")
               }
-              className="h-10 rounded-lg border border-[#F3EDE0]/18 bg-[#0E1D18]/80 px-3 text-sm text-[#F3EDE0] md:col-span-2"
+              className={selectClass}
             >
               <option value="all">Lost &amp; Found</option>
               <option value="found">Found Only</option>
@@ -166,7 +201,7 @@ export default function ExplorePage() {
               aria-label="Filter by category"
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
-              className="h-10 rounded-lg border border-[#F3EDE0]/18 bg-[#0E1D18]/80 px-3 text-sm text-[#F3EDE0] md:col-span-2"
+              className={selectClass}
             >
               <option value="all">All Categories</option>
               {ITEM_CATEGORIES.map((c) => (
@@ -180,7 +215,7 @@ export default function ExplorePage() {
               aria-label="Filter by campus zone"
               value={zoneFilter}
               onChange={(e) => setZoneFilter(e.target.value)}
-              className="h-10 rounded-lg border border-[#F3EDE0]/18 bg-[#0E1D18]/80 px-3 text-sm text-[#F3EDE0] md:col-span-2"
+              className={selectClass}
             >
               <option value="all">All Campus Zones</option>
               {CAMPUS_ZONES.map((z) => (
@@ -196,7 +231,7 @@ export default function ExplorePage() {
               onChange={(e) =>
                 setStatusFilter(e.target.value as "all" | ItemStatus)
               }
-              className="h-10 rounded-lg border border-[#F3EDE0]/18 bg-[#0E1D18]/80 px-3 text-sm text-[#F3EDE0] md:col-span-2"
+              className={selectClass}
             >
               <option value="all">All Statuses</option>
               <option value="Reported">Reported</option>
@@ -209,7 +244,7 @@ export default function ExplorePage() {
 
         {/* Listings Grid */}
         {filteredItems.length === 0 ? (
-          <div className="rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/60 p-12 text-center">
+          <div className="rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/60 p-10 text-center sm:p-12">
             <p className="font-editorial text-2xl text-[#F3EDE0]">
               No matching campus reports found.
             </p>
@@ -224,7 +259,7 @@ export default function ExplorePage() {
             )}
           </div>
         ) : (
-          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-5 sm:gap-6 md:grid-cols-2 lg:grid-cols-3">
             {filteredItems.map((item) => {
               const suggestions = computePotentialMatches(item, items);
               const itemClaimsCount = claims.filter(
@@ -233,14 +268,14 @@ export default function ExplorePage() {
 
               return (
                 <SpotlightCard key={item.id} className="flex flex-col">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <Link
                       to={`/item/${item.id}`}
                       className="font-mono-code text-xs text-[#E78368] hover:underline"
                     >
                       {item.id}
                     </Link>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <Badge
                         variant={item.type === "found" ? "default" : "cream"}
                       >
@@ -265,7 +300,7 @@ export default function ExplorePage() {
                       <img
                         src={item.photoUrl}
                         alt={item.title}
-                        className="h-40 w-full rounded-xl object-cover border border-[#F3EDE0]/10"
+                        className="h-44 w-full rounded-xl border border-[#F3EDE0]/10 object-cover sm:h-40"
                       />
                     </Link>
                   )}
@@ -282,17 +317,23 @@ export default function ExplorePage() {
 
                   <div className="mt-4 space-y-1.5 text-xs text-[#D9D1C0]">
                     <p className="flex items-center gap-2">
-                      <MapPin className="size-3.5 text-[#E78368]" />
-                      {item.location} · {item.locationDetail}
+                      <MapPin className="size-3.5 shrink-0 text-[#E78368]" />
+                      <span>
+                        {item.location} · {item.locationDetail}
+                      </span>
                     </p>
                     <p className="flex items-center gap-2">
-                      <Calendar className="size-3.5 text-[#9AA896]" />
-                      {item.date} at {item.time} · Color: {item.color}
+                      <Calendar className="size-3.5 shrink-0 text-[#9AA896]" />
+                      <span>
+                        {item.date} at {item.time} · Color: {item.color}
+                      </span>
                     </p>
                     <p className="flex items-center gap-2 text-[#9AA896]">
-                      <Lock className="size-3.5" />
-                      Private verification proof sealed ({itemClaimsCount}{" "}
-                      claim{itemClaimsCount === 1 ? "" : "s"})
+                      <Lock className="size-3.5 shrink-0" />
+                      <span>
+                        Private verification proof sealed ({itemClaimsCount}{" "}
+                        claim{itemClaimsCount === 1 ? "" : "s"})
+                      </span>
                     </p>
                   </div>
 
@@ -303,7 +344,7 @@ export default function ExplorePage() {
                       className="mt-4 block rounded-xl border border-[#E78368]/30 bg-[#0E1D18]/80 p-3 transition-colors hover:border-[#E78368]/65"
                     >
                       <p className="flex items-center gap-1.5 font-mono-code text-[10px] uppercase tracking-wider text-[#E78368]">
-                        <Sparkles className="size-3" />
+                        <Sparkles className="size-3 shrink-0" />
                         Potential Match Suggestion ({suggestions[0].confidence}%
                         confidence)
                       </p>
@@ -320,7 +361,7 @@ export default function ExplorePage() {
 
                   {item.suspiciousFlag?.flagged && (
                     <div className="mt-3 flex items-center gap-1.5 text-[11px] text-[#F5C3B4]">
-                      <AlertTriangle className="size-3.5" />
+                      <AlertTriangle className="size-3.5 shrink-0" />
                       Under moderation review
                     </div>
                   )}
@@ -331,7 +372,7 @@ export default function ExplorePage() {
                     item.status !== "Closed/Withdrawn" ? (
                       <Button
                         size="sm"
-                        className="flex-1"
+                        className="h-10 flex-1 sm:h-9"
                         onClick={() => {
                           setSelectedItem(item);
                           setClaimConfirmation(null);
@@ -343,7 +384,7 @@ export default function ExplorePage() {
                     ) : (
                       <Link
                         to={`/item/${item.id}`}
-                        className="inline-flex items-center gap-1 font-mono-code text-[11px] text-[#D9D1C0] hover:text-[#E78368]"
+                        className="inline-flex min-h-[40px] items-center gap-1 font-mono-code text-[11px] text-[#D9D1C0] hover:text-[#E78368]"
                       >
                         Open Passport
                         <ArrowUpRight className="size-3.5" />
@@ -352,21 +393,21 @@ export default function ExplorePage() {
 
                     <Link
                       to={`/item/${item.id}`}
-                      className="rounded-lg border border-[#F3EDE0]/14 p-2 text-[#D9D1C0] hover:border-[#E78368]/50 hover:text-[#E78368]"
+                      className="flex size-10 items-center justify-center rounded-lg border border-[#F3EDE0]/14 text-[#D9D1C0] hover:border-[#E78368]/50 hover:text-[#E78368] sm:size-9"
                       aria-label={`Open item passport for ${item.id}`}
                       title="Open Item Passport"
                     >
-                      <ArrowUpRight className="size-3.5" />
+                      <ArrowUpRight className="size-4 sm:size-3.5" />
                     </Link>
 
                     <button
                       type="button"
                       onClick={() => setFlagItem(item)}
-                      className="rounded-lg border border-[#F3EDE0]/14 p-2 text-[#9AA896] hover:border-[#E78368]/50 hover:text-[#E78368] cursor-pointer"
+                      className="flex size-10 items-center justify-center rounded-lg border border-[#F3EDE0]/14 text-[#9AA896] hover:border-[#E78368]/50 hover:text-[#E78368] cursor-pointer sm:size-9"
                       aria-label={`Flag ${item.id} as suspicious`}
                       title="Flag suspicious report"
                     >
-                      <Flag className="size-3.5" />
+                      <Flag className="size-4 sm:size-3.5" />
                     </button>
                   </div>
                 </SpotlightCard>
@@ -406,7 +447,12 @@ export default function ExplorePage() {
                     Handover PIN in your Dashboard. The item is marked Returned
                     only after physical collection is confirmed.
                   </p>
-                  <Button onClick={() => setSelectedItem(null)}>Done</Button>
+                  <Button
+                    className="w-full sm:w-auto"
+                    onClick={() => setSelectedItem(null)}
+                  >
+                    Done
+                  </Button>
                 </div>
               ) : (
                 <form onSubmit={handleClaimSubmit} className="space-y-4">
@@ -441,15 +487,18 @@ export default function ExplorePage() {
                     />
                   </div>
 
-                  <div className="flex justify-end gap-2 pt-2">
+                  <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
                     <Button
                       type="button"
                       variant="outline"
+                      className="w-full sm:w-auto"
                       onClick={() => setSelectedItem(null)}
                     >
                       Cancel
                     </Button>
-                    <Button type="submit">Submit Sealed Claim</Button>
+                    <Button type="submit" className="w-full sm:w-auto">
+                      Submit Sealed Claim
+                    </Button>
                   </div>
                 </form>
               )}
@@ -482,15 +531,20 @@ export default function ExplorePage() {
                   onChange={(e) => setFlagReason(e.target.value)}
                   placeholder="Describe why moderators should review this listing..."
                 />
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                   <Button
                     type="button"
                     variant="outline"
+                    className="w-full sm:w-auto"
                     onClick={() => setFlagItem(null)}
                   >
                     Cancel
                   </Button>
-                  <Button type="submit" variant="destructive">
+                  <Button
+                    type="submit"
+                    variant="destructive"
+                    className="w-full sm:w-auto"
+                  >
                     Flag for Review
                   </Button>
                 </div>
