@@ -113,6 +113,41 @@
   );
 }
 
+/* Mobile-safe GPU-composited slanted ink-flow reveal for the cursive "Found" hero */
+@keyframes cursive-ink-write {
+  0% {
+    -webkit-mask-position: 94% 0%;
+    mask-position: 94% 0%;
+  }
+  100% {
+    -webkit-mask-position: 0% 0%;
+    mask-position: 0% 0%;
+  }
+}
+
+.cursive-ink-reveal {
+  -webkit-mask-image: linear-gradient(
+    108deg,
+    #000 0%,
+    #000 45%,
+    transparent 51%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    108deg,
+    #000 0%,
+    #000 45%,
+    transparent 51%,
+    transparent 100%
+  );
+  -webkit-mask-size: 240% 100%;
+  mask-size: 240% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  animation: cursive-ink-write 2.55s cubic-bezier(0.33, 0.04, 0.25, 1) 0.15s both;
+  will-change: mask-position, -webkit-mask-position;
+}
+
 /* Clean horizontal scroller for mobile tabs & filter strips */
 .no-scrollbar {
   -ms-overflow-style: none;
@@ -135,6 +170,12 @@
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+
+  .cursive-ink-reveal {
+    -webkit-mask-image: none;
+    mask-image: none;
+    animation: none;
   }
 }
 

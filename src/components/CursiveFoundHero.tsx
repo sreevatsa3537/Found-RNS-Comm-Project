@@ -6,8 +6,8 @@ import { cn } from "@/lib/utils";
 /**
  * CursiveFoundHero — Massive coral cursive "Found" that writes itself smoothly
  * like fountain-pen ink flowing across archival paper (using Pinyon Script with
- * a slanted calligraphic ink-flow mask, subtle nib bead tracker, and hand-drawn
- * fountain-pen underline flourish).
+ * a mobile-safe GPU-composited slanted ink-flow mask, subtle nib bead tracker,
+ * and hand-drawn fountain-pen underline flourish).
  */
 export function CursiveFoundHero({
   align = "left",
@@ -17,8 +17,18 @@ export function CursiveFoundHero({
   const [replayKey, setReplayKey] = useState(0);
   const prefersReducedMotion = useReducedMotion();
 
-  const writeDuration = 2.65;
+  const writeDuration = 2.55;
   const isCentered = align === "center";
+  const textX = isCentered ? 340 : 32;
+  const textAnchor = isCentered ? "middle" : "start";
+
+  const underlinePath = isCentered
+    ? "M 110 206 C 250 186, 430 184, 578 200"
+    : "M 48 206 C 202 186, 378 184, 544 200";
+
+  const nibKeyframesX = isCentered
+    ? [120, 215, 315, 410, 500, 582]
+    : [54, 152, 252, 350, 444, 536];
 
   return (
     <div
@@ -29,146 +39,145 @@ export function CursiveFoundHero({
     >
       <h1 className="sr-only">Found — RNSIT Campus Lost &amp; Found</h1>
 
-      <svg
+      <div
         key={replayKey}
-        viewBox="0 0 600 228"
-        className="w-[min(92vw,660px)] max-w-full h-auto overflow-visible"
+        className="relative w-[min(94vw,660px)] max-w-full"
         role="img"
         aria-label="Found written continuously in terracotta coral cursive calligraphy"
       >
-        <defs>
-          {/* Subtle organic paper-ink edge filter */}
-          <filter id="coral-ink-edge" x="-5%" y="-5%" width="110%" height="110%">
-            <feTurbulence
-              type="fractalNoise"
-              baseFrequency="0.032"
-              numOctaves="2"
-              result="noise"
-            />
-            <feDisplacementMap
-              in="SourceGraphic"
-              in2="noise"
-              scale="0.7"
-              xChannelSelector="R"
-              yChannelSelector="G"
-            />
-          </filter>
-
-          {/* Soft angled calligraphy mask so Pinyon Script writes itself continuously */}
-          <linearGradient id="ink-sweep-feather" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="white" stopOpacity="1" />
-            <stop offset="90%" stopColor="white" stopOpacity="1" />
-            <stop offset="100%" stopColor="white" stopOpacity="0" />
-          </linearGradient>
-
-          <mask id="cursive-write-mask">
-            <rect width="600" height="228" fill="black" />
-            <motion.g
-              initial={prefersReducedMotion ? { x: 0 } : { x: -610 }}
-              animate={{ x: 0 }}
-              transition={
-                prefersReducedMotion
-                  ? { duration: 0 }
-                  : {
-                      duration: writeDuration,
-                      delay: 0.15,
-                      ease: [0.33, 0.04, 0.25, 1],
-                    }
-              }
-            >
-              {/* Slanted -18deg mask matches copperplate cursive pen angle */}
-              <polygon
-                points="-40,-20 625,-20 560,250 -105,250"
-                fill="url(#ink-sweep-feather)"
-              />
-            </motion.g>
-          </mask>
-        </defs>
-
-        {/* Faint archival ledger baseline */}
-        <line
-          x1="16"
-          y1="166"
-          x2="564"
-          y2="166"
-          stroke="rgba(243, 237, 224, 0.14)"
-          strokeWidth="1"
-          strokeDasharray="3 8"
-        />
-
-        {/* Delicate ghost guide trace before ink dries */}
-        <text
-          x="18"
-          y="164"
-          fontFamily="'Pinyon Script', cursive"
-          fontSize="182"
-          fill="none"
-          stroke="rgba(231, 131, 104, 0.13)"
-          strokeWidth="1"
+        {/* Base Layer: Ledger baseline, ghost trace & fountain-pen underline flourish */}
+        <svg
+          viewBox="0 0 680 240"
+          className="block h-auto w-full overflow-visible"
+          aria-hidden="true"
         >
-          Found
-        </text>
+          <line
+            x1="24"
+            y1="168"
+            x2="656"
+            y2="168"
+            stroke="rgba(243, 237, 224, 0.14)"
+            strokeWidth="1"
+            strokeDasharray="3 8"
+          />
 
-        {/* Self-writing coral calligraphic wordmark */}
-        <g mask="url(#cursive-write-mask)" filter="url(#coral-ink-edge)">
           <text
-            x="18"
-            y="164"
+            x={textX}
+            y="166"
+            textAnchor={textAnchor}
             fontFamily="'Pinyon Script', cursive"
-            fontSize="182"
-            fill="#E78368"
+            fontSize="178"
+            fill="none"
+            stroke="rgba(231, 131, 104, 0.14)"
+            strokeWidth="1"
           >
             Found
           </text>
-        </g>
+
+          <motion.path
+            d={underlinePath}
+            fill="none"
+            stroke="#E78368"
+            strokeWidth="2.8"
+            strokeLinecap="round"
+            initial={
+              prefersReducedMotion
+                ? { pathLength: 1, opacity: 0.85 }
+                : { pathLength: 0, opacity: 0 }
+            }
+            animate={{ pathLength: 1, opacity: 0.85 }}
+            transition={
+              prefersReducedMotion
+                ? { duration: 0 }
+                : {
+                    pathLength: {
+                      delay: writeDuration - 0.15,
+                      duration: 0.72,
+                      ease: [0.22, 1, 0.36, 1],
+                    },
+                    opacity: { delay: writeDuration - 0.15, duration: 0.18 },
+                  }
+            }
+          />
+        </svg>
+
+        {/* Ink-Flow Layer: CSS mask sweep clears 100% past "d" on mobile & desktop */}
+        <div
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute inset-0",
+            !prefersReducedMotion && "cursive-ink-reveal"
+          )}
+        >
+          <svg
+            viewBox="0 0 680 240"
+            className="block h-auto w-full overflow-visible"
+          >
+            <defs>
+              <filter
+                id="coral-ink-edge"
+                filterUnits="userSpaceOnUse"
+                x="-40"
+                y="-40"
+                width="760"
+                height="320"
+              >
+                <feTurbulence
+                  type="fractalNoise"
+                  baseFrequency="0.032"
+                  numOctaves="2"
+                  result="noise"
+                />
+                <feDisplacementMap
+                  in="SourceGraphic"
+                  in2="noise"
+                  scale="0.65"
+                  xChannelSelector="R"
+                  yChannelSelector="G"
+                />
+              </filter>
+            </defs>
+
+            <text
+              x={textX}
+              y="166"
+              textAnchor={textAnchor}
+              fontFamily="'Pinyon Script', cursive"
+              fontSize="178"
+              fill="#E78368"
+              filter="url(#coral-ink-edge)"
+            >
+              Found
+            </text>
+          </svg>
+        </div>
 
         {/* Moving fountain-pen nib ink glint during active writing */}
         {!prefersReducedMotion && (
-          <motion.g
-            initial={{ x: 46, y: 120, opacity: 0 }}
-            animate={{
-              x: [46, 132, 224, 320, 412, 502],
-              y: [112, 82, 136, 128, 134, 142],
-              opacity: [0, 0.95, 0.9, 0.9, 0.85, 0],
-            }}
-            transition={{
-              duration: writeDuration,
-              delay: 0.15,
-              ease: [0.33, 0.04, 0.25, 1],
-            }}
+          <svg
+            viewBox="0 0 680 240"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 block h-auto w-full overflow-visible"
           >
-            <circle r="4.5" fill="#FAF7F0" opacity="0.85" />
-            <circle r="9" fill="#E78368" opacity="0.28" />
-          </motion.g>
+            <motion.g
+              initial={{ x: nibKeyframesX[0], y: 118, opacity: 0 }}
+              animate={{
+                x: nibKeyframesX,
+                y: [114, 84, 138, 128, 136, 124],
+                opacity: [0, 0.95, 0.9, 0.9, 0.85, 0],
+              }}
+              transition={{
+                duration: writeDuration * 0.88,
+                delay: 0.25,
+                ease: [0.33, 0.04, 0.25, 1],
+              }}
+            >
+              <circle r="4.5" fill="#FAF7F0" opacity="0.85" />
+              <circle r="9" fill="#E78368" opacity="0.28" />
+            </motion.g>
+          </svg>
         )}
-
-        {/* Continuous fountain-pen underline flourish drawn right after "Found" */}
-        <motion.path
-          d="M 52 204 C 194 184, 360 182, 520 198"
-          fill="none"
-          stroke="#E78368"
-          strokeWidth="2.8"
-          strokeLinecap="round"
-          initial={
-            prefersReducedMotion
-              ? { pathLength: 1, opacity: 0.85 }
-              : { pathLength: 0, opacity: 0 }
-          }
-          animate={{ pathLength: 1, opacity: 0.85 }}
-          transition={
-            prefersReducedMotion
-              ? { duration: 0 }
-              : {
-                  pathLength: {
-                    delay: writeDuration + 0.05,
-                    duration: 0.72,
-                    ease: [0.22, 1, 0.36, 1],
-                  },
-                  opacity: { delay: writeDuration + 0.05, duration: 0.18 },
-                }
-          }
-        />
-      </svg>
+      </div>
 
       {!prefersReducedMotion && (
         <button
