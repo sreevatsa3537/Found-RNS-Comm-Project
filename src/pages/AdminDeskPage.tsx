@@ -32,6 +32,8 @@ export default function AdminDeskPage() {
     items,
     claims,
     auditLog,
+    isSupabaseEnabled,
+    isSupabaseAuthenticated,
     markClaimUnderVerification,
     approveClaimForHandover,
     rejectClaim,
@@ -44,10 +46,12 @@ export default function AdminDeskPage() {
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [handoverDesks, setHandoverDesks] = useState<Record<string, string>>({});
   const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const isAuthorized =
-    currentUser.role === "custodian" || currentUser.role === "admin";
+    (currentUser.role === "custodian" || currentUser.role === "admin") &&
+    (!isSupabaseEnabled || isSupabaseAuthenticated);
 
   const analytics = useMemo(() => {
     const total = items.length;
@@ -110,24 +114,42 @@ export default function AdminDeskPage() {
               Custodian &amp; Admin Access Only
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-[#B4BFB0]">
-              You are currently signed in as{" "}
-              <strong className="text-[#F3EDE0]">
-                {currentUser.name} ({currentUser.role})
-              </strong>
-              . Sealed ownership evidence, handover confirmations, analytics,
-              and role assignments are restricted to RNSIT Custodians and Campus
-              Administrators.
+              {isSupabaseEnabled && !isSupabaseAuthenticated ? (
+                <>
+                  Sign in with an authorized RNSIT Custodian or Campus
+                  Administrator account on the{" "}
+                  <Link
+                    to="/dashboard"
+                    className="text-[#E78368] underline underline-offset-4"
+                  >
+                    Dashboard
+                  </Link>{" "}
+                  to review sealed evidence and confirm physical handovers.
+                </>
+              ) : (
+                <>
+                  You are currently signed in as{" "}
+                  <strong className="text-[#F3EDE0]">
+                    {currentUser.name} ({currentUser.role})
+                  </strong>
+                  . Sealed ownership evidence, handover confirmations, analytics,
+                  and role assignments are restricted to RNSIT Custodians and
+                  Campus Administrators.
+                </>
+              )}
             </p>
-            <p className="mt-4 rounded-xl border border-[#F3EDE0]/14 bg-[#0E1D18] p-3 font-mono-code text-xs leading-relaxed text-[#9AA896]">
-              Demo Tip: Open the top menu (or account switcher on desktop) and
-              switch to{" "}
-              <span className="text-[#E78368]">Ramesh Gowda (custodian)</span>{" "}
-              or{" "}
-              <span className="text-[#E78368]">
-                Prof. Meenakshi Nair (admin)
-              </span>
-              .
-            </p>
+            {!isSupabaseEnabled && (
+              <p className="mt-4 rounded-xl border border-[#F3EDE0]/14 bg-[#0E1D18] p-3 font-mono-code text-xs leading-relaxed text-[#9AA896]">
+                Local Demo Tip: Open the top menu (or account switcher on
+                desktop) and switch to{" "}
+                <span className="text-[#E78368]">Ramesh Gowda (custodian)</span>{" "}
+                or{" "}
+                <span className="text-[#E78368]">
+                  Prof. Meenakshi Nair (admin)
+                </span>
+                .
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -181,7 +203,7 @@ export default function AdminDeskPage() {
           </div>
         )}
 
-        {/* Overview KPI Row — 2x2 compact grid on mobile, 4-col on desktop */}
+        {/* Overview KPI Row */}
         <div className="mb-6 grid grid-cols-2 gap-3 sm:mb-8 sm:gap-4 lg:grid-cols-4">
           <div className="rounded-2xl border border-[#F3EDE0]/12 bg-[#1A3028]/90 p-4 sm:p-5">
             <p className="font-mono-code text-[10px] uppercase text-[#9AA896] sm:text-[11px]">
@@ -230,9 +252,7 @@ export default function AdminDeskPage() {
               Moderation ({flaggedItems.length})
             </TabsTrigger>
             <TabsTrigger value="roles">Roles</TabsTrigger>
-            <TabsTrigger value="audit">
-              Audit ({auditLog.length})
-            </TabsTrigger>
+            <TabsTrigger value="audit">Audit ({auditLog.length})</TabsTrigger>
           </TabsList>
 
           {/* 1. CLAIM VERIFICATION QUEUE */}
@@ -245,6 +265,8 @@ export default function AdminDeskPage() {
               <div className="space-y-5 sm:space-y-6">
                 {pendingClaims.map((claim) => {
                   const item = items.find((i) => i.id === claim.itemId);
+                  const isBusy = busyId === claim.id;
+
                   return (
                     <div
                       key={claim.id}
@@ -331,12 +353,22 @@ export default function AdminDeskPage() {
                           <Button
                             size="sm"
                             variant="outline"
+                            disabled={isBusy}
                             className="h-10 w-full sm:h-9 sm:w-auto"
-                            onClick={() => {
-                              markClaimUnderVerification(claim.id);
-                              setFeedback(
-                                `Moved ${claim.id} to Under Verification.`
-                              );
+                            onClick={async () => {
+                              setBusyId(claim.id);
+                              try {
+                                const res = await markClaimUnderVerification(
+                                  claim.id
+                                );
+                                setFeedback(
+                                  res.ok
+                                    ? `Moved ${claim.id} to Under Verification.`
+                                    : res.error ?? "Failed to update claim."
+                                );
+                              } finally {
+                                setBusyId(null);
+                              }
                             }}
                           >
                             Start Verification
@@ -344,37 +376,58 @@ export default function AdminDeskPage() {
                         )}
                         <Button
                           size="sm"
+                          disabled={isBusy}
                           className="h-10 w-full sm:h-9 sm:w-auto"
-                          onClick={() => {
+                          onClick={async () => {
                             const desk =
                               handoverDesks[claim.id] ??
                               item?.custodianHolder ??
                               "Main Gate Security Office";
-                            const res = approveClaimForHandover(
-                              claim.id,
-                              desk,
-                              reviewNotes[claim.id] ?? ""
-                            );
-                            if (res.ok) {
-                              setFeedback(
-                                `Approved ${claim.id} for Handover at ${desk}. Handover PIN ${res.pin} issued. Item remains open until physical collection is confirmed.`
+                            setBusyId(claim.id);
+                            try {
+                              const res = await approveClaimForHandover(
+                                claim.id,
+                                desk,
+                                reviewNotes[claim.id] ?? ""
                               );
-                            } else if (res.error) {
-                              setFeedback(res.error);
+                              if (res.ok && res.pin) {
+                                setFeedback(
+                                  `Approved ${claim.id} for Handover at ${desk}. Server-issued Handover PIN: ${res.pin}. Item remains open until physical collection is confirmed.`
+                                );
+                              } else {
+                                setFeedback(
+                                  res.error ?? "Approval could not be completed."
+                                );
+                              }
+                            } finally {
+                              setBusyId(null);
                             }
                           }}
                         >
-                          Approve for Handover (Issue PIN)
+                          {isBusy
+                            ? "Processing…"
+                            : "Approve for Handover (Issue PIN)"}
                         </Button>
                         <Button
                           size="sm"
                           variant="destructive"
+                          disabled={isBusy}
                           className="h-10 w-full sm:h-9 sm:w-auto"
-                          onClick={() => {
-                            rejectClaim(claim.id, reviewNotes[claim.id] ?? "");
-                            setFeedback(
-                              `Rejected ${claim.id}. Item ${claim.itemId} remains open for other valid claims.`
-                            );
+                          onClick={async () => {
+                            setBusyId(claim.id);
+                            try {
+                              const res = await rejectClaim(
+                                claim.id,
+                                reviewNotes[claim.id] ?? ""
+                              );
+                              setFeedback(
+                                res.ok
+                                  ? `Rejected ${claim.id}. Item ${claim.itemId} remains open for other valid claims.`
+                                  : res.error ?? "Failed to reject claim."
+                              );
+                            } finally {
+                              setBusyId(null);
+                            }
                           }}
                         >
                           Reject Claim
@@ -403,6 +456,8 @@ export default function AdminDeskPage() {
               <div className="space-y-4">
                 {awaitingPhysicalPickup.map((claim) => {
                   const item = items.find((i) => i.id === claim.itemId);
+                  const isBusy = busyId === claim.id;
+
                   return (
                     <div
                       key={claim.id}
@@ -444,23 +499,29 @@ export default function AdminDeskPage() {
                           className="w-full font-mono-code sm:w-44"
                         />
                         <Button
+                          disabled={isBusy}
                           className="h-11 w-full sm:h-10 sm:w-auto"
-                          onClick={() => {
-                            const res = confirmPhysicalHandover(
-                              claim.id,
-                              pinInputs[claim.id] ?? ""
-                            );
-                            if (res.ok) {
-                              setFeedback(
-                                `Physical handover confirmed for ${claim.itemId}. Status is now officially Returned.`
+                          onClick={async () => {
+                            setBusyId(claim.id);
+                            try {
+                              const res = await confirmPhysicalHandover(
+                                claim.id,
+                                pinInputs[claim.id] ?? ""
                               );
-                            } else {
-                              setFeedback(res.error ?? "PIN mismatch.");
+                              if (res.ok) {
+                                setFeedback(
+                                  `Physical handover confirmed for ${claim.itemId}. Status is now officially Returned and competing claims were resolved.`
+                                );
+                              } else {
+                                setFeedback(res.error ?? "PIN mismatch.");
+                              }
+                            } finally {
+                              setBusyId(null);
                             }
                           }}
                         >
                           <KeyRound className="size-4" />
-                          Confirm Physical Return
+                          {isBusy ? "Verifying…" : "Confirm Physical Return"}
                         </Button>
                       </div>
                     </div>
@@ -470,7 +531,7 @@ export default function AdminDeskPage() {
             )}
           </TabsContent>
 
-          {/* 3. RECOVERY ANALYTICS (PRODUCT.md Phase 2) */}
+          {/* 3. RECOVERY ANALYTICS */}
           <TabsContent value="analytics">
             <div className="grid gap-5 sm:gap-6 lg:grid-cols-12">
               <div className="space-y-5 rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-5 sm:p-6 lg:col-span-6">
@@ -695,19 +756,23 @@ export default function AdminDeskPage() {
                         aria-label={`Role for ${u.name}`}
                         disabled={
                           currentUser.role !== "admin" ||
-                          u.id === currentUser.id
+                          u.id === currentUser.id ||
+                          busyId === u.id
                         }
                         value={u.role}
-                        onChange={(e) => {
-                          const res = assignUserRole(
-                            u.id,
-                            e.target.value as UserRole
-                          );
-                          setFeedback(
-                            res.ok
-                              ? `Updated ${u.name} to role '${e.target.value}'.`
-                              : res.error ?? "Role update denied."
-                          );
+                        onChange={async (e) => {
+                          const nextRole = e.target.value as UserRole;
+                          setBusyId(u.id);
+                          try {
+                            const res = await assignUserRole(u.id, nextRole);
+                            setFeedback(
+                              res.ok
+                                ? `Updated ${u.name} to role '${nextRole}'.`
+                                : res.error ?? "Role update denied."
+                            );
+                          } finally {
+                            setBusyId(null);
+                          }
                         }}
                         className="h-11 w-full rounded-lg border border-[#F3EDE0]/18 bg-[#142620] px-3 font-mono-code text-sm text-[#F3EDE0] disabled:opacity-50 sm:h-9 sm:w-auto sm:text-xs"
                       >

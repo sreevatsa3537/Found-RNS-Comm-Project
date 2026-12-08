@@ -183,7 +183,9 @@ export default function DashboardPage() {
         <div className="mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-5 sm:mb-8 sm:flex-row sm:items-center sm:p-6">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge>{currentUser.role.toUpperCase()}</Badge>
+              {(!isSupabaseEnabled || isSupabaseAuthenticated) && (
+                <Badge>{currentUser.role.toUpperCase()}</Badge>
+              )}
               {currentUser.verifiedEmail && (
                 <Badge variant="sage">RNSIT Email Verified</Badge>
               )}
@@ -200,8 +202,8 @@ export default function DashboardPage() {
                   {isSupabaseAuthenticated
                     ? syncStatus === "live"
                       ? "Supabase Auth · Live"
-                      : "Supabase Auth · Fallback"
-                    : "Supabase Connected · Guest"}
+                      : "Supabase Auth · Degraded"
+                    : "Supabase Connected · Sign In Required"}
                 </Badge>
               ) : (
                 <Badge variant="outline">Local Demo Mode</Badge>
@@ -211,7 +213,9 @@ export default function DashboardPage() {
               {currentUser.name}
             </h1>
             <p className="truncate font-mono-code text-xs text-[#9AA896]">
-              {currentUser.email} · {currentUser.usnOrDept}
+              {currentUser.email
+                ? `${currentUser.email} · ${currentUser.usnOrDept}`
+                : currentUser.usnOrDept}
             </p>
           </div>
 
@@ -251,28 +255,30 @@ export default function DashboardPage() {
                   <LogIn className="size-3.5" />
                   {isSupabaseEnabled ? "Sign In / Register" : "Register / Sign In"}
                 </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-10 flex-1 sm:h-9 sm:flex-none"
-                  onClick={resetDemoData}
-                >
-                  <RotateCcw className="size-3.5" />
-                  Reset Demo
-                </Button>
+                {!isSupabaseEnabled && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-10 flex-1 sm:h-9 sm:flex-none"
+                    onClick={resetDemoData}
+                  >
+                    <RotateCcw className="size-3.5" />
+                    Reset Demo
+                  </Button>
+                )}
               </>
             )}
           </div>
         </div>
 
-        {/* Supabase Fallback / Sync Error Notice */}
-        {isSupabaseEnabled && syncStatus === "fallback" && syncError && (
+        {/* Supabase Degraded Sync Error Notice */}
+        {isSupabaseEnabled && syncStatus === "degraded" && syncError && (
           <div className="mb-6 flex flex-col justify-between gap-3 rounded-2xl border border-[#E78368]/35 bg-[#0E1D18]/90 px-4 py-3.5 text-xs text-[#F5C3B4] sm:flex-row sm:items-center">
             <div className="flex items-start gap-2">
               <AlertCircle className="mt-0.5 size-4 shrink-0 text-[#E78368]" />
               <div>
                 <p className="font-medium text-[#F3EDE0]">
-                  Running on localStorage fallback
+                  Supabase sync degraded
                 </p>
                 <p className="mt-0.5 text-[#B4BFB0]">{syncError}</p>
               </div>
@@ -693,10 +699,9 @@ export default function DashboardPage() {
             <>
               <p className="mb-4 text-xs leading-relaxed text-[#B4BFB0]">
                 Use your institutional{" "}
-                <code className="text-[#E78368]">@rnsit.ac.in</code> email for
-                verified status. Per campus security policy, new accounts
-                default to Student access—Custodian and Admin roles are assigned
-                exclusively by Campus Administrators.
+                <code className="text-[#E78368]">@rnsit.ac.in</code> email. Per
+                campus security policy, new local demo accounts default to
+                Student access without unverified email badges.
               </p>
               <form onSubmit={handleLocalSignIn} className="space-y-4">
                 <Input

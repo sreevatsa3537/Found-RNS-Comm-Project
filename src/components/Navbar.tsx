@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowUpRight,
   Bell,
+  LogIn,
   Menu,
   RefreshCw,
   Shield,
@@ -33,27 +34,27 @@ function getSyncMeta(status: SyncStatus, syncError: string | null) {
       };
     case "connecting":
       return {
-        label: "Syncing",
+        label: "Connecting",
         detail: "Connecting to Supabase",
         dotClass: "bg-[#E78368] animate-pulse",
         pillClass: "border-[#E78368]/30 bg-[#E78368]/10 text-[#F5C3B4]",
         title: "Connecting to Supabase Realtime…",
       };
-    case "fallback":
+    case "degraded":
       return {
-        label: "Local Fallback",
-        detail: syncError || "Offline fallback active",
+        label: "Degraded",
+        detail: syncError || "Sync error — click to retry",
         dotClass: "bg-[#E78368]",
         pillClass: "border-[#E78368]/35 bg-[#E78368]/12 text-[#F5C3B4]",
-        title: `${syncError || "Supabase unreachable"} — using localStorage fallback. Click to retry.`,
+        title: `${syncError || "Supabase sync degraded"} — click to retry.`,
       };
     default:
       return {
         label: "Local",
-        detail: "Browser storage demo mode",
+        detail: "Local demo mode (browser storage)",
         dotClass: "bg-[#9AA896]/70",
         pillClass: "border-[#F3EDE0]/14 bg-[#0E1D18]/80 text-[#9AA896]",
-        title: "Running in localStorage mode (add VITE_SUPABASE_URL for live sync)",
+        title: "Running in explicit local demo mode (configure VITE_SUPABASE_URL for live backend)",
       };
   }
 }
@@ -107,7 +108,7 @@ export function Navbar() {
             </span>
           </Link>
 
-          {/* Subtle Live/Local Sync Pill */}
+          {/* Subtle Live/Connecting/Degraded/Local Sync Pill */}
           {isSupabaseEnabled ? (
             <button
               type="button"
@@ -162,21 +163,31 @@ export function Navbar() {
         </nav>
 
         <div className="hidden items-center gap-3 md:flex">
-          {isSupabaseAuthenticated ? (
-            <Link
-              to="/dashboard"
-              className="flex items-center gap-1.5 rounded-lg border border-[#8CB89C]/25 bg-[#0E1D18] px-2.5 py-1.5 font-mono-code text-[11px] text-[#F3EDE0] transition-colors hover:border-[#E78368]/50"
-              title={`Signed in via Supabase as ${currentUser.email}`}
-            >
-              {currentUser.role === "admin" ||
-              currentUser.role === "custodian" ? (
-                <Shield className="size-3.5 text-[#E78368]" />
-              ) : (
-                <UserCheck className="size-3.5 text-[#8CB89C]" />
-              )}
-              <span className="max-w-[140px] truncate">{currentUser.name}</span>
-              <span className="text-[#9AA896]">({currentUser.role})</span>
-            </Link>
+          {isSupabaseEnabled ? (
+            isSupabaseAuthenticated ? (
+              <Link
+                to="/dashboard"
+                className="flex items-center gap-1.5 rounded-lg border border-[#8CB89C]/25 bg-[#0E1D18] px-2.5 py-1.5 font-mono-code text-[11px] text-[#F3EDE0] transition-colors hover:border-[#E78368]/50"
+                title={`Signed in via Supabase as ${currentUser.email}`}
+              >
+                {currentUser.role === "admin" ||
+                currentUser.role === "custodian" ? (
+                  <Shield className="size-3.5 text-[#E78368]" />
+                ) : (
+                  <UserCheck className="size-3.5 text-[#8CB89C]" />
+                )}
+                <span className="max-w-[140px] truncate">{currentUser.name}</span>
+                <span className="text-[#9AA896]">({currentUser.role})</span>
+              </Link>
+            ) : (
+              <Link
+                to="/dashboard"
+                className="flex items-center gap-1.5 rounded-lg border border-[#F3EDE0]/18 bg-[#0E1D18] px-3 py-1.5 font-mono-code text-[11px] text-[#F3EDE0] transition-colors hover:border-[#E78368]/50"
+              >
+                <LogIn className="size-3.5 text-[#E78368]" />
+                Sign In
+              </Link>
+            )
           ) : (
             <div className="flex items-center gap-1.5 rounded-lg border border-[#F3EDE0]/16 bg-[#0E1D18] px-2.5 py-1.5">
               {currentUser.role === "admin" ||
@@ -186,7 +197,7 @@ export function Navbar() {
                 <UserCheck className="size-3.5 text-[#9AA896]" />
               )}
               <label htmlFor="role-switcher" className="sr-only">
-                Active campus role
+                Active local demo role
               </label>
               <select
                 id="role-switcher"
@@ -200,7 +211,7 @@ export function Navbar() {
                     value={u.id}
                     className="bg-[#142620] text-[#F3EDE0]"
                   >
-                    {u.name} ({u.role})
+                    Demo: {u.name} ({u.role})
                   </option>
                 ))}
               </select>
@@ -310,16 +321,22 @@ export function Navbar() {
               </div>
 
               <div className="mt-2 border-t border-[#F3EDE0]/10 pt-3">
-                {isSupabaseAuthenticated ? (
+                {isSupabaseEnabled ? (
                   <Link
                     to="/dashboard"
                     onClick={() => setMobileOpen(false)}
-                    className="flex items-center justify-between rounded-xl border border-[#8CB89C]/25 bg-[#142620] px-3 py-2.5 text-xs text-[#F3EDE0]"
+                    className="flex items-center justify-between rounded-xl border border-[#F3EDE0]/18 bg-[#142620] px-3 py-2.5 text-xs text-[#F3EDE0]"
                   >
                     <span className="flex items-center gap-2 min-w-0">
-                      <UserCheck className="size-3.5 shrink-0 text-[#8CB89C]" />
+                      {isSupabaseAuthenticated ? (
+                        <UserCheck className="size-3.5 shrink-0 text-[#8CB89C]" />
+                      ) : (
+                        <LogIn className="size-3.5 shrink-0 text-[#E78368]" />
+                      )}
                       <span className="truncate">
-                        {currentUser.name} ({currentUser.role})
+                        {isSupabaseAuthenticated
+                          ? `${currentUser.name} (${currentUser.role})`
+                          : "Sign in with @rnsit.ac.in"}
                       </span>
                     </span>
                     <span className="font-mono-code text-[10px] text-[#E78368]">
@@ -335,10 +352,10 @@ export function Navbar() {
                       ) : (
                         <UserCheck className="size-3 text-[#9AA896]" />
                       )}
-                      Switch Active Campus Account
+                      Switch Local Demo Account
                     </p>
                     <select
-                      aria-label="Switch active campus account"
+                      aria-label="Switch local demo account"
                       value={currentUser.id}
                       onChange={(e) => {
                         switchDemoUser(e.target.value);
@@ -348,7 +365,7 @@ export function Navbar() {
                     >
                       {users.map((u) => (
                         <option key={u.id} value={u.id}>
-                          {u.name} ({u.role})
+                          Demo: {u.name} ({u.role})
                         </option>
                       ))}
                     </select>
