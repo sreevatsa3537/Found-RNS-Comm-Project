@@ -35,6 +35,29 @@ npm run dev
 
 ---
 
+## Optional Supabase PostgreSQL + Realtime Backend
+
+By default, FOUND runs in zero-config `localStorage` fallback mode so local development and offline demos work out of the box. To enable live multi-device sync across phones and custodian laptops:
+
+1. Create a Supabase project and run [`supabase/schema.sql`](supabase/schema.sql) in the **Supabase SQL Editor**.
+2. Add your project credentials to `.env`:
+   ```env
+   VITE_SUPABASE_URL=https://your-project-ref.supabase.co
+   VITE_SUPABASE_ANON_KEY=your_supabase_anon_key_here
+   ```
+3. Promote your first Campus Administrator account in the SQL Editor after signing up:
+   ```sql
+   UPDATE public.profiles SET role = 'admin' WHERE email = 'your.email@rnsit.ac.in';
+   ```
+
+### Database-Level Security Guarantees (`supabase/schema.sql`)
+* **Physical Privacy Isolation (`item_private_proofs`):** Public `items` rows contain zero private proof fields. `private_details` is stored in a separate RLS-protected table readable only by the reporter, custodians, or admins—and intentionally excluded from public Realtime broadcasts.
+* **Sealed Claim Evidence (`claims`):** `private_evidence` and `handover_pin` are restricted via RLS to the claimant and campus staff.
+* **Trigger-Enforced Handover Rule:** A `BEFORE UPDATE` trigger rejects any direct attempt to set `items.status = 'Returned'`. Items transition to `Returned` exclusively through the two-step RPC sequence: `approve_claim_for_handover()` (issues 6-digit PIN) → `confirm_physical_handover()` (verifies PIN with row lock and logs an immutable audit event).
+* **Append-Only Audit Log & Role Governance:** `audit_log` disallows `UPDATE`/`DELETE`; new auth accounts always default to `student`; only admins can invoke `assign_user_role()` (with self-modification blocked).
+
+---
+
 ## Implemented `PRODUCT.md` Capabilities (Phase 1 & Phase 2)
 
 | Feature | Route | Details |

@@ -1,4 +1,12 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type {
   AuditEntry,
   CampusZone,
@@ -11,8 +19,25 @@ import type {
   UserRole,
 } from "@/types/found";
 import { computePotentialMatches } from "@/lib/matching";
+import {
+  isSupabaseConfigured,
+  mapAuditRow,
+  mapClaimRow,
+  mapItemRow,
+  mapNotificationRow,
+  mapProfileRow,
+  supabase,
+  type DbAuditRow,
+  type DbClaimRow,
+  type DbItemRow,
+  type DbNotificationRow,
+  type DbPrivateProofRow,
+  type DbProfileRow,
+} from "@/lib/supabase";
 
 const STORAGE_KEY = "found_rnsit_state_v1";
+
+export type SyncStatus = "local" | "connecting" | "live" | "fallback";
 
 interface PersistedState {
   users: UserAccount[];
@@ -316,6 +341,12 @@ function loadInitialState(): PersistedState {
   };
 }
 
+function upsertById<T extends { id: string }>(list: T[], incoming: T): T[] {
+  const exists = list.some((entry) => entry.id === incoming.id);
+  if (!exists) return [incoming, ...list];
+  return list.map((entry) => (entry.id === incoming.id ? incoming : entry));
+}
+
 export interface CreateReportInput {
   type: ReportType;
   title: string;
@@ -338,6 +369,22 @@ interface FoundContextValue {
   claims: Claim[];
   auditLog: AuditEntry[];
   notifications: NotificationItem[];
+  syncStatus: SyncStatus;
+  syncError: string | null;
+  isSupabaseEnabled: boolean;
+  isSupabaseAuthenticated: boolean;
+  refreshFromSupabase: () => Promise<void>;
+  signInWithSupabase: (
+    email: string,
+    password: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  signUpWithSupabase: (
+    name: string,
+    email: string,
+    password: string,
+    usnOrDept: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  signOutSupabase: () => Promise<void>;
   switchDemoUser: (userId: string) => void;
   registerOrSignIn: (name: string, email: string, usnOrDept: string) => void;
   createReport: (input: CreateReportInput) => ItemReport;
@@ -376,7 +423,14 @@ const FoundContext = createContext<FoundContextValue | null>(null);
 
 export function FoundProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<PersistedState>(loadInitialState);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(
+    isSupabaseConfigured ? "connecting" : "local"
+  );
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [authUserId, setAuthUserId] = useState<string | null>(null);
+  const privateProofCacheRef = useRef<Map<string, string>>(new Map());
 
+  // Always mirror state to localStorage for offline / demo resilience
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -384,6 +438,218 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       // Ignore storage quota errors
     }
   }, [state]);
+
+  const refreshFromSupabase = useCallback(async () => {
+    if (!supabase) return;
+
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const activeAuthId = session?.user?.id ?? null;
+      setAuthUserId(activeAuthId);
+
+      // Fetch public items + RLS-scoped private proofs, claims, profiles, audit, notifications
+      const [
+        itemsRes,
+        proofsRes,
+        claimsRes,
+        auditRes,
+        notifsRes,
+        profilesRes,
+      ] = await Promise.all([
+        supabase
+          .from("items")
+          .select("*")
+          .order("created_at", { ascending: false }),
+        activeAuthId
+          ? supabase.from("item_private_proofs").select("*")
+          : Promise.resolve({ data: [] as DbPrivateProofRow[], error: null }),
+        activeAuthId
+          ? supabase
+              .from("claims")
+              .select("*")
+              .order("created_at", { ascending: false })
+          : Promise.resolve({ data: [] as DbClaimRow[], error: null }),
+        activeAuthId
+          ? supabase
+              .from("audit_log")
+              .select("*")
+              .order("timestamp", { ascending: false })
+              .limit(100)
+          : Promise.resolve({ data: [] as DbAuditRow[], error: null }),
+        activeAuthId
+          ? supabase
+              .from("notifications")
+              .select("*")
+              .order("created_at", { ascending: false })
+              .limit(50)
+          : Promise.resolve({ data: [] as DbNotificationRow[], error: null }),
+        activeAuthId
+          ? supabase.from("profiles").select("*")
+          : Promise.resolve({ data: [] as DbProfileRow[], error: null }),
+      ]);
+
+      if (itemsRes.error) {
+        throw itemsRes.error;
+      }
+
+      const proofMap = new Map<string, string>();
+      for (const row of (proofsRes.data ?? []) as DbPrivateProofRow[]) {
+        proofMap.set(row.item_id, row.private_details);
+      }
+      privateProofCacheRef.current = proofMap;
+
+      const remoteItems = ((itemsRes.data ?? []) as DbItemRow[]).map((row) =>
+        mapItemRow(row, proofMap.get(row.id) ?? "")
+      );
+      const remoteClaims = ((claimsRes.data ?? []) as DbClaimRow[]).map(
+        mapClaimRow
+      );
+      const remoteAudit = ((auditRes.data ?? []) as DbAuditRow[]).map(
+        mapAuditRow
+      );
+      const remoteNotifs = (
+        (notifsRes.data ?? []) as DbNotificationRow[]
+      ).map(mapNotificationRow);
+      const remoteProfiles = (
+        (profilesRes.data ?? []) as DbProfileRow[]
+      ).map(mapProfileRow);
+
+      setState((prev) => {
+        const nextUsers =
+          remoteProfiles.length > 0 ? remoteProfiles : prev.users;
+        const nextCurrentUserId =
+          activeAuthId && nextUsers.some((u) => u.id === activeAuthId)
+            ? activeAuthId
+            : prev.currentUserId;
+
+        // If remote DB is freshly initialized and empty while unauthenticated,
+        // keep demo items locally until first authenticated write or seed.
+        const shouldAdoptRemoteItems =
+          remoteItems.length > 0 || Boolean(activeAuthId);
+
+        return {
+          users: nextUsers,
+          currentUserId: nextCurrentUserId,
+          items: shouldAdoptRemoteItems ? remoteItems : prev.items,
+          claims: activeAuthId ? remoteClaims : prev.claims,
+          auditLog: activeAuthId ? remoteAudit : prev.auditLog,
+          notifications: activeAuthId ? remoteNotifs : prev.notifications,
+        };
+      });
+
+      setSyncStatus("live");
+      setSyncError(null);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Unable to reach Supabase — using localStorage fallback.";
+      setSyncStatus("fallback");
+      setSyncError(msg);
+    }
+  }, []);
+
+  // Hydrate & wire Supabase Auth + Realtime Subscriptions when configured
+  useEffect(() => {
+    if (!supabase) {
+      setSyncStatus("local");
+      return;
+    }
+
+    let isMounted = true;
+    void refreshFromSupabase();
+
+    const {
+      data: { subscription: authSub },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!isMounted) return;
+      setAuthUserId(session?.user?.id ?? null);
+      void refreshFromSupabase();
+    });
+
+    const channel = supabase
+      .channel("found-rnsit-realtime")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "items" },
+        (payload) => {
+          if (!isMounted) return;
+          if (payload.eventType === "DELETE") {
+            const oldRow = payload.old as { id?: string };
+            if (oldRow?.id) {
+              setState((prev) => ({
+                ...prev,
+                items: prev.items.filter((i) => i.id !== oldRow.id),
+              }));
+            }
+            return;
+          }
+          const newRow = payload.new as DbItemRow;
+          const mapped = mapItemRow(
+            newRow,
+            privateProofCacheRef.current.get(newRow.id) ?? ""
+          );
+          setState((prev) => ({
+            ...prev,
+            items: upsertById(prev.items, mapped),
+          }));
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "claims" },
+        (payload) => {
+          if (!isMounted) return;
+          if (payload.eventType === "DELETE") return;
+          const mapped = mapClaimRow(payload.new as DbClaimRow);
+          setState((prev) => ({
+            ...prev,
+            claims: upsertById(prev.claims, mapped),
+          }));
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "audit_log" },
+        (payload) => {
+          if (!isMounted) return;
+          const mapped = mapAuditRow(payload.new as DbAuditRow);
+          setState((prev) => ({
+            ...prev,
+            auditLog: upsertById(prev.auditLog, mapped),
+          }));
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "notifications" },
+        (payload) => {
+          if (!isMounted) return;
+          if (payload.eventType === "DELETE") return;
+          const mapped = mapNotificationRow(payload.new as DbNotificationRow);
+          setState((prev) => ({
+            ...prev,
+            notifications: upsertById(prev.notifications, mapped),
+          }));
+        }
+      )
+      .subscribe((status) => {
+        if (!isMounted) return;
+        if (status === "SUBSCRIBED") {
+          setSyncStatus("live");
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          setSyncStatus("fallback");
+        }
+      });
+
+    return () => {
+      isMounted = false;
+      authSub.unsubscribe();
+      void supabase.removeChannel(channel);
+    };
+  }, [refreshFromSupabase]);
 
   const currentUser = useMemo(
     () =>
@@ -411,6 +677,50 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
     ...log,
   ];
 
+  const signInWithSupabase = async (email: string, password: string) => {
+    if (!supabase) {
+      return { ok: false, error: "Supabase is not configured in .env." };
+    }
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password,
+    });
+    if (error) return { ok: false, error: error.message };
+    await refreshFromSupabase();
+    return { ok: true };
+  };
+
+  const signUpWithSupabase = async (
+    name: string,
+    email: string,
+    password: string,
+    usnOrDept: string
+  ) => {
+    if (!supabase) {
+      return { ok: false, error: "Supabase is not configured in .env." };
+    }
+    const { error } = await supabase.auth.signUp({
+      email: email.trim().toLowerCase(),
+      password,
+      options: {
+        data: {
+          name: name.trim(),
+          usn_or_dept: usnOrDept.trim() || "RNSIT Campus Member",
+        },
+      },
+    });
+    if (error) return { ok: false, error: error.message };
+    await refreshFromSupabase();
+    return { ok: true };
+  };
+
+  const signOutSupabase = async () => {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+    setAuthUserId(null);
+    setState(loadInitialState());
+  };
+
   const switchDemoUser = (userId: string) => {
     setState((prev) => ({ ...prev, currentUserId: userId }));
   };
@@ -418,7 +728,9 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
   const registerOrSignIn = (name: string, email: string, usnOrDept: string) => {
     const cleanEmail = email.trim().toLowerCase();
     setState((prev) => {
-      const existing = prev.users.find((u) => u.email.toLowerCase() === cleanEmail);
+      const existing = prev.users.find(
+        (u) => u.email.toLowerCase() === cleanEmail
+      );
       if (existing) {
         return { ...prev, currentUserId: existing.id };
       }
@@ -467,11 +779,17 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       updatedAt: now,
     };
 
-    setState((prev) => {
-      const matches = computePotentialMatches(newItem, prev.items);
-      const itemWithMatchStatus: ItemReport =
-        matches.length > 0 ? { ...newItem, status: "Potential Match" } : newItem;
+    const matches = computePotentialMatches(newItem, state.items);
+    const resolvedStatus: ItemReport["status"] =
+      matches.length > 0 ? "Potential Match" : "Reported";
+    const itemWithMatchStatus: ItemReport = {
+      ...newItem,
+      status: resolvedStatus,
+    };
 
+    privateProofCacheRef.current.set(id, itemWithMatchStatus.privateDetails);
+
+    setState((prev) => {
       const matchedIds = new Set(matches.map((m) => m.candidate.id));
       const updatedItems = prev.items.map((item) =>
         matchedIds.has(item.id) && item.status === "Reported"
@@ -508,14 +826,43 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       };
     });
 
-    return newItem;
+    if (supabase && authUserId) {
+      void supabase
+        .rpc("create_item_report", {
+          p_id: itemWithMatchStatus.id,
+          p_type: itemWithMatchStatus.type,
+          p_title: itemWithMatchStatus.title,
+          p_category: itemWithMatchStatus.category,
+          p_description: itemWithMatchStatus.description,
+          p_color: itemWithMatchStatus.color,
+          p_date: itemWithMatchStatus.date,
+          p_time: itemWithMatchStatus.time,
+          p_location: itemWithMatchStatus.location,
+          p_location_detail: itemWithMatchStatus.locationDetail,
+          p_photo_url: itemWithMatchStatus.photoUrl ?? null,
+          p_private_details: itemWithMatchStatus.privateDetails,
+          p_custodian_holder: itemWithMatchStatus.custodianHolder,
+          p_status: itemWithMatchStatus.status,
+        })
+        .then(({ error }) => {
+          if (error) setSyncError(error.message);
+        });
+    }
+
+    return itemWithMatchStatus;
   };
 
   const updateReport = (
     itemId: string,
-    patch: Partial<Pick<ItemReport, "title" | "description" | "locationDetail" | "privateDetails">>
+    patch: Partial<
+      Pick<ItemReport, "title" | "description" | "locationDetail" | "privateDetails">
+    >
   ) => {
     const now = new Date().toISOString();
+    if (patch.privateDetails !== undefined) {
+      privateProofCacheRef.current.set(itemId, patch.privateDetails);
+    }
+
     setState((prev) => ({
       ...prev,
       items: prev.items.map((item) =>
@@ -529,6 +876,25 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         `Updated report details for ${itemId}.`
       ),
     }));
+
+    if (supabase && authUserId) {
+      const publicPatch: Record<string, string> = {};
+      if (patch.title !== undefined) publicPatch.title = patch.title;
+      if (patch.description !== undefined)
+        publicPatch.description = patch.description;
+      if (patch.locationDetail !== undefined)
+        publicPatch.location_detail = patch.locationDetail;
+
+      if (Object.keys(publicPatch).length > 0) {
+        void supabase.from("items").update(publicPatch).eq("id", itemId);
+      }
+      if (patch.privateDetails !== undefined) {
+        void supabase
+          .from("item_private_proofs")
+          .update({ private_details: patch.privateDetails })
+          .eq("item_id", itemId);
+      }
+    }
   };
 
   const withdrawReport = (itemId: string) => {
@@ -548,24 +914,28 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         `Closed/withdrew item report ${itemId}.`
       ),
     }));
+
+    if (supabase && authUserId) {
+      void supabase
+        .from("items")
+        .update({ status: "Closed/Withdrawn" })
+        .eq("id", itemId);
+    }
   };
 
   const flagSuspiciousReport = (itemId: string, reason: string) => {
     const now = new Date().toISOString();
+    const flagPayload = {
+      flagged: true,
+      reason: reason.trim() || "Flagged for custodian moderation",
+      flaggedBy: currentUser.name,
+      flaggedAt: now,
+    };
+
     setState((prev) => ({
       ...prev,
       items: prev.items.map((item) =>
-        item.id === itemId
-          ? {
-              ...item,
-              suspiciousFlag: {
-                flagged: true,
-                reason: reason.trim() || "Flagged for custodian moderation",
-                flaggedBy: currentUser.name,
-                flaggedAt: now,
-              },
-            }
-          : item
+        item.id === itemId ? { ...item, suspiciousFlag: flagPayload } : item
       ),
       auditLog: appendAudit(
         prev.auditLog,
@@ -575,6 +945,13 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         `Flagged report ${itemId} for moderation review: ${reason}.`
       ),
     }));
+
+    if (supabase && authUserId) {
+      void supabase
+        .from("items")
+        .update({ suspicious_flag: flagPayload })
+        .eq("id", itemId);
+    }
   };
 
   const clearSuspiciousFlag = (itemId: string) => {
@@ -595,6 +972,13 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         `Cleared moderation flag on report ${itemId} after custodian review.`
       ),
     }));
+
+    if (supabase && authUserId) {
+      void supabase
+        .from("items")
+        .update({ suspicious_flag: null })
+        .eq("id", itemId);
+    }
   };
 
   const submitClaim = (
@@ -639,6 +1023,24 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       ),
     }));
 
+    if (supabase && authUserId) {
+      void supabase
+        .from("claims")
+        .insert({
+          id: newClaim.id,
+          item_id: newClaim.itemId,
+          claimant_id: authUserId,
+          claimant_name: newClaim.claimantName,
+          claimant_email: newClaim.claimantEmail,
+          private_evidence: newClaim.privateEvidence,
+          identifying_marks: newClaim.identifyingMarks,
+          status: "Submitted",
+        })
+        .then(({ error }) => {
+          if (error) setSyncError(error.message);
+        });
+    }
+
     return newClaim;
   };
 
@@ -665,6 +1067,16 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         `Moved claim ${claimId} to Under Verification.`
       ),
     }));
+
+    if (supabase && authUserId) {
+      void supabase
+        .from("claims")
+        .update({
+          status: "Under Verification",
+          reviewed_by: currentUser.name,
+        })
+        .eq("id", claimId);
+    }
   };
 
   const approveClaimForHandover = (
@@ -673,7 +1085,10 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
     reviewNote: string
   ) => {
     if (currentUser.role !== "admin" && currentUser.role !== "custodian") {
-      return { ok: false, error: "Only Custodians or Administrators can approve handovers." };
+      return {
+        ok: false,
+        error: "Only Custodians or Administrators can approve handovers.",
+      };
     }
     const pin = String(Math.floor(100000 + Math.random() * 900000));
     const now = new Date().toISOString();
@@ -733,6 +1148,33 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       };
     });
 
+    // Step 1 RPC: Server generates authoritative PIN and enforces RLS/staff check
+    if (supabase && authUserId) {
+      void supabase
+        .rpc("approve_claim_for_handover", {
+          p_claim_id: claimId,
+          p_handover_desk: handoverDesk,
+          p_review_note: reviewNote,
+        })
+        .then(({ data, error }) => {
+          if (error) {
+            setSyncError(error.message);
+            return;
+          }
+          const payload = data as { ok?: boolean; pin?: string; error?: string } | null;
+          if (payload?.ok && payload.pin) {
+            setState((prev) => ({
+              ...prev,
+              claims: prev.claims.map((c) =>
+                c.id === claimId ? { ...c, handoverPin: payload.pin } : c
+              ),
+            }));
+          } else if (payload?.error) {
+            setSyncError(payload.error);
+          }
+        });
+    }
+
     return { ok: true, pin };
   };
 
@@ -779,18 +1221,32 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         ),
       };
     });
+
+    if (supabase && authUserId) {
+      void supabase.rpc("reject_claim", {
+        p_claim_id: claimId,
+        p_review_note: reviewNote,
+      });
+    }
   };
 
   const confirmPhysicalHandover = (claimId: string, enteredPin: string) => {
     if (currentUser.role !== "admin" && currentUser.role !== "custodian") {
-      return { ok: false, error: "Unauthorized: custodian or admin role required." };
+      return {
+        ok: false,
+        error: "Unauthorized: custodian or admin role required.",
+      };
     }
     const targetClaim = state.claims.find((c) => c.id === claimId);
     if (!targetClaim || targetClaim.status !== "Approved for Handover") {
       return { ok: false, error: "Claim must be Approved for Handover first." };
     }
     if (enteredPin.trim() !== targetClaim.handoverPin) {
-      return { ok: false, error: "Handover PIN does not match. Physical collection not confirmed." };
+      return {
+        ok: false,
+        error:
+          "Handover PIN does not match. Physical collection not confirmed.",
+      };
     }
 
     const now = new Date().toISOString();
@@ -837,15 +1293,33 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       ),
     }));
 
+    // Step 2 RPC: Database-level PIN check + Handover Rule trigger unlock
+    if (supabase && authUserId) {
+      void supabase
+        .rpc("confirm_physical_handover", {
+          p_claim_id: claimId,
+          p_entered_pin: enteredPin.trim(),
+        })
+        .then(({ error }) => {
+          if (error) setSyncError(error.message);
+        });
+    }
+
     return { ok: true };
   };
 
   const assignUserRole = (targetUserId: string, newRole: UserRole) => {
     if (currentUser.role !== "admin") {
-      return { ok: false, error: "Only Campus Administrators can assign roles." };
+      return {
+        ok: false,
+        error: "Only Campus Administrators can assign roles.",
+      };
     }
     if (targetUserId === currentUser.id) {
-      return { ok: false, error: "Administrators cannot self-modify their own role." };
+      return {
+        ok: false,
+        error: "Administrators cannot self-modify their own role.",
+      };
     }
 
     setState((prev) => {
@@ -866,6 +1340,17 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       };
     });
 
+    if (supabase && authUserId) {
+      void supabase
+        .rpc("assign_user_role", {
+          p_target_user_id: targetUserId,
+          p_new_role: newRole,
+        })
+        .then(({ error }) => {
+          if (error) setSyncError(error.message);
+        });
+    }
+
     return { ok: true };
   };
 
@@ -876,10 +1361,19 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         n.userId === currentUser.id ? { ...n, read: true } : n
       ),
     }));
+
+    if (supabase && authUserId) {
+      void supabase
+        .from("notifications")
+        .update({ read: true })
+        .eq("user_id", authUserId)
+        .eq("read", false);
+    }
   };
 
   const resetDemoData = () => {
     localStorage.removeItem(STORAGE_KEY);
+    privateProofCacheRef.current.clear();
     setState({
       users: INITIAL_USERS,
       currentUserId: INITIAL_USERS[0].id,
@@ -899,6 +1393,14 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         claims: state.claims,
         auditLog: state.auditLog,
         notifications: state.notifications,
+        syncStatus,
+        syncError,
+        isSupabaseEnabled: isSupabaseConfigured,
+        isSupabaseAuthenticated: Boolean(authUserId),
+        refreshFromSupabase,
+        signInWithSupabase,
+        signUpWithSupabase,
+        signOutSupabase,
         switchDemoUser,
         registerOrSignIn,
         createReport,
