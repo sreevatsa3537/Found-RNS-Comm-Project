@@ -35,6 +35,17 @@ export const supabase = isSupabaseConfigured
     })
   : null;
 
+/**
+ * Explicit public-safe column list for Explore and Item Detail reads.
+ * Never includes private_details, reporter_id, reporter_name, custodian_holder,
+ * suspicious_flag, or handover_record.
+ */
+export const PUBLIC_ITEM_COLUMNS =
+  "id, type, title, category, description, color, date, time, location, location_detail, photo_url, status, created_at, updated_at" as const;
+
+export const OWN_ITEM_COLUMNS =
+  "id, type, title, category, description, color, date, time, location, location_detail, photo_url, status, reporter_id, created_at, updated_at" as const;
+
 export interface DbProfileRow {
   id: string;
   name: string;
@@ -44,7 +55,7 @@ export interface DbProfileRow {
   verified_email: boolean;
 }
 
-export interface DbItemRow {
+export interface DbPublicItemRow {
   id: string;
   type: "lost" | "found";
   title: string;
@@ -57,12 +68,21 @@ export interface DbItemRow {
   location_detail: string;
   photo_url: string | null;
   status: ItemReport["status"];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DbItemRow extends DbPublicItemRow {
+  reporter_id: string;
+}
+
+export interface DbItemInternalRow {
+  item_id: string;
   reporter_id: string;
   reporter_name: string;
   custodian_holder: string;
   suspicious_flag: ItemReport["suspiciousFlag"] | null;
   handover_record: ItemReport["handoverRecord"] | null;
-  created_at: string;
   updated_at: string;
 }
 
@@ -121,7 +141,14 @@ export function mapProfileRow(row: DbProfileRow): UserAccount {
   };
 }
 
-export function mapItemRow(row: DbItemRow, privateDetails = ""): ItemReport {
+export function mapPublicItemRow(
+  row: DbPublicItemRow,
+  extras?: {
+    reporterId?: string;
+    privateDetails?: string;
+    internal?: DbItemInternalRow;
+  }
+): ItemReport {
   return {
     id: row.id,
     type: row.type,
@@ -134,13 +161,19 @@ export function mapItemRow(row: DbItemRow, privateDetails = ""): ItemReport {
     location: row.location as CampusZone,
     locationDetail: row.location_detail,
     photoUrl: row.photo_url ?? undefined,
-    privateDetails,
+    privateDetails: extras?.privateDetails ?? "",
     status: row.status,
-    reporterId: row.reporter_id,
-    reporterName: row.reporter_name,
-    custodianHolder: row.custodian_holder,
-    suspiciousFlag: row.suspicious_flag ?? undefined,
-    handoverRecord: row.handover_record ?? undefined,
+    reporterId: extras?.reporterId ?? extras?.internal?.reporter_id ?? "",
+    reporterName: extras?.internal?.reporter_name ?? "",
+    custodianHolder:
+      extras?.internal?.custodian_holder ??
+      (row.status === "Returned"
+        ? "Returned to Owner"
+        : row.type === "lost"
+        ? "Owner Seeking Item"
+        : "Campus Custodian Desk"),
+    suspiciousFlag: extras?.internal?.suspicious_flag ?? undefined,
+    handoverRecord: extras?.internal?.handover_record ?? undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

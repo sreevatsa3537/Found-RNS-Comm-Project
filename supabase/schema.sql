@@ -1,20 +1,33 @@
 -- =============================================================================
 -- FOUND — RNS Institute of Technology (RNSIT), Bengaluru
--- Supabase PostgreSQL Schema, Strict Row-Level Security (RLS) & Two-Step Handover RPCs
+-- Supabase PostgreSQL Schema, Strict Row-Level Security (RLS) & Handover RPCs
 -- =============================================================================
--- Security guarantees enforced at the database layer (PRODUCT.md):
---   1. Public Privacy Separation: `private_details` lives in `item_private_proofs`
---      (NOT in `items`), so public directory queries and Realtime broadcasts can
---      never leak sealed ownership clues.
---   2. Sealed Claim Evidence: `claims.private_evidence` and `claims.handover_pin`
---      are readable ONLY by the claimant and authorized custodians/admins.
---   3. Two-Step Handover Rule: `Approved for Handover` NEVER marks an item as
---      `Returned`. A BEFORE UPDATE trigger blocks direct status='Returned'
---      mutations unless executed inside `confirm_physical_handover()` with a
---      verified 6-digit handover PIN.
---   4. Controlled Role Governance: New auth signups default to `student`; users
---      cannot self-escalate roles; only admins can assign custodian/admin roles.
---   5. Append-Only Audit Trail: `audit_log` has no UPDATE/DELETE RLS policies.
+-- Security & Integrity Guarantees Enforced at the Database Layer:
+--   1. Public Privacy Separation:
+--      - `public.public_items` view exposes ONLY the 14 public-safe columns
+--        needed for Explore and Item Detail (no reporter_id, reporter_name,
+--        private_details, custodian_holder, suspicious_flag, or handover_record).
+--      - Direct `SELECT` on `public.items` is restricted to the reporter or staff.
+--      - `public.item_private_proofs` isolates `private_details` (reporter/staff).
+--      - `public.item_internal_records` isolates `reporter_name`,
+--        `custodian_holder`, `suspicious_flag`, and `handover_record` (staff).
+--   2. Sealed Claim Evidence:
+--      - `claims.private_evidence` and `claims.handover_pin` are readable ONLY
+--        by the claimant and authorized custodians/admins.
+--   3. Two-Step Handover Integrity:
+--      - Partial unique index guarantees at most ONE active `'Approved for Handover'`
+--        claim per item.
+--      - `approve_claim_for_handover()` locks BOTH the claim and the item, checks
+--        item status, generates the 6-digit PIN exclusively on the server, and
+--        NEVER marks the item `Returned`.
+--      - `confirm_physical_handover()` locks the item + claim + internal record,
+--        verifies item is not already `Returned`, verifies the claim matches
+--        `approvedClaimId`, checks PIN server-side, marks item `Returned`, and
+--        atomically rejects/invalidates competing claims.
+--      - `BEFORE UPDATE` trigger blocks any direct status='Returned' bypass.
+--   4. Column-Immutability & Role Governance:
+--      - Triggers block non-staff from altering `role`, `verified_email`,
+--        `reporter_id`, `type`, or notification contents.
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
@@ -83,7 +96,8 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 2b. Public Item Reports (NO private_details column here — safe for public read)
+-- 2b. Core Item Reports (public-safe attributes + reporter_id owner key only;
+--     direct SELECT is RLS-restricted to reporter/staff; public reads use public_items view)
 CREATE TABLE IF NOT EXISTS public.items (
   id text PRIMARY KEY,
   type public.report_type NOT NULL,
@@ -98,15 +112,22 @@ CREATE TABLE IF NOT EXISTS public.items (
   photo_url text,
   status public.item_status NOT NULL DEFAULT 'Reported',
   reporter_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
-  reporter_name text NOT NULL,
-  custodian_holder text NOT NULL DEFAULT 'Main Gate Security Office',
-  suspicious_flag jsonb,
-  handover_record jsonb,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 2c. Sealed Private Ownership Proofs (isolated table for strict column-level privacy)
+-- 2c. Internal Custody, Moderation & Handover Metadata (NEVER exposed publicly)
+CREATE TABLE IF NOT EXISTS public.item_internal_records (
+  item_id text PRIMARY KEY REFERENCES public.items(id) ON DELETE CASCADE,
+  reporter_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
+  reporter_name text NOT NULL,
+  custodian_holder text NOT NULL DEFAULT 'Main Gate Security Office',
+  suspicious_flag jsonb,
+  handover_record jsonb,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- 2d. Sealed Private Ownership Proofs (isolated table for strict privacy)
 CREATE TABLE IF NOT EXISTS public.item_private_proofs (
   item_id text PRIMARY KEY REFERENCES public.items(id) ON DELETE CASCADE,
   reporter_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
@@ -114,7 +135,7 @@ CREATE TABLE IF NOT EXISTS public.item_private_proofs (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 2d. Ownership Claims (private_evidence + handover_pin protected via strict RLS)
+-- 2e. Ownership Claims (private_evidence + handover_pin protected via strict RLS)
 CREATE TABLE IF NOT EXISTS public.claims (
   id text PRIMARY KEY,
   item_id text NOT NULL REFERENCES public.items(id) ON DELETE CASCADE,
@@ -132,7 +153,7 @@ CREATE TABLE IF NOT EXISTS public.claims (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 2e. Immutable Audit Trail
+-- 2f. Immutable Audit Trail
 CREATE TABLE IF NOT EXISTS public.audit_log (
   id text PRIMARY KEY,
   timestamp timestamptz NOT NULL DEFAULT now(),
@@ -144,7 +165,7 @@ CREATE TABLE IF NOT EXISTS public.audit_log (
   summary text NOT NULL
 );
 
--- 2f. User Notifications
+-- 2g. User Notifications
 CREATE TABLE IF NOT EXISTS public.notifications (
   id text PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -155,12 +176,37 @@ CREATE TABLE IF NOT EXISTS public.notifications (
 );
 
 -- -----------------------------------------------------------------------------
--- 3. Indexes
+-- 3. Public-Safe View (Explicit Safe Projection — Zero PII / Internal Metadata)
+-- -----------------------------------------------------------------------------
+CREATE OR REPLACE VIEW public.public_items AS
+SELECT
+  id,
+  type,
+  title,
+  category,
+  description,
+  color,
+  date,
+  time,
+  location,
+  location_detail,
+  photo_url,
+  status,
+  created_at,
+  updated_at
+FROM public.items;
+
+REVOKE ALL ON public.public_items FROM PUBLIC;
+GRANT SELECT ON public.public_items TO anon, authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 4. Indexes & Integrity Constraints
 -- -----------------------------------------------------------------------------
 CREATE INDEX IF NOT EXISTS idx_items_type_status ON public.items (type, status);
 CREATE INDEX IF NOT EXISTS idx_items_location ON public.items (location);
 CREATE INDEX IF NOT EXISTS idx_items_category ON public.items (category);
 CREATE INDEX IF NOT EXISTS idx_items_reporter ON public.items (reporter_id);
+CREATE INDEX IF NOT EXISTS idx_internal_reporter ON public.item_internal_records (reporter_id);
 CREATE INDEX IF NOT EXISTS idx_claims_item ON public.claims (item_id);
 CREATE INDEX IF NOT EXISTS idx_claims_claimant ON public.claims (claimant_id);
 CREATE INDEX IF NOT EXISTS idx_claims_status ON public.claims (status);
@@ -168,11 +214,15 @@ CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON public.audit_log (timestamp DE
 CREATE INDEX IF NOT EXISTS idx_audit_target ON public.audit_log (target_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON public.notifications (user_id, created_at DESC);
 
+-- Phase 2 Integrity: Only ONE active 'Approved for Handover' claim per item
+CREATE UNIQUE INDEX IF NOT EXISTS uq_claims_one_active_approved_per_item
+  ON public.claims (item_id)
+  WHERE status = 'Approved for Handover';
+
 -- -----------------------------------------------------------------------------
--- 4. Security Helper Functions & Triggers
+-- 5. Security Helper Functions & Triggers
 -- -----------------------------------------------------------------------------
 
--- Lookup current authenticated user's role safely without RLS recursion
 CREATE OR REPLACE FUNCTION public.current_user_role()
 RETURNS public.user_role
 LANGUAGE sql
@@ -203,7 +253,6 @@ AS $$
   SELECT COALESCE(public.current_user_role() = 'admin', false);
 $$;
 
--- Auto-update `updated_at` timestamps
 CREATE OR REPLACE FUNCTION public.touch_updated_at()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -224,6 +273,11 @@ CREATE TRIGGER trg_items_updated_at
   BEFORE UPDATE ON public.items
   FOR EACH ROW EXECUTE FUNCTION public.touch_updated_at();
 
+DROP TRIGGER IF EXISTS trg_internal_updated_at ON public.item_internal_records;
+CREATE TRIGGER trg_internal_updated_at
+  BEFORE UPDATE ON public.item_internal_records
+  FOR EACH ROW EXECUTE FUNCTION public.touch_updated_at();
+
 DROP TRIGGER IF EXISTS trg_proofs_updated_at ON public.item_private_proofs;
 CREATE TRIGGER trg_proofs_updated_at
   BEFORE UPDATE ON public.item_private_proofs
@@ -234,7 +288,8 @@ CREATE TRIGGER trg_claims_updated_at
   BEFORE UPDATE ON public.claims
   FOR EACH ROW EXECUTE FUNCTION public.touch_updated_at();
 
--- Auto-provision profile on Supabase Auth signup (ALWAYS defaults to 'student')
+-- Auto-provision profile on Supabase Auth signup (ALWAYS defaults to 'student';
+-- verified_email requires actual Supabase email confirmation timestamp)
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -252,6 +307,7 @@ DECLARE
     NULLIF(trim(NEW.raw_user_meta_data ->> 'usn_or_dept'), ''),
     'RNSIT Campus Member'
   );
+  v_confirmed boolean := NEW.email_confirmed_at IS NOT NULL AND v_email LIKE '%@rnsit.ac.in';
 BEGIN
   INSERT INTO public.profiles (id, name, email, usn_or_dept, role, verified_email)
   VALUES (
@@ -260,7 +316,7 @@ BEGIN
     v_email,
     v_usn,
     'student',
-    v_email LIKE '%@rnsit.ac.in'
+    v_confirmed
   )
   ON CONFLICT (id) DO NOTHING;
 
@@ -273,10 +329,62 @@ CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
--- Enforce Handover Rule at the database trigger layer:
--- No direct UPDATE may transition an item to `Returned`; it MUST go through
--- `confirm_physical_handover()` after PIN verification.
-CREATE OR REPLACE FUNCTION public.enforce_handover_rule()
+-- Sync verified_email when Supabase Auth confirms an email address
+CREATE OR REPLACE FUNCTION public.handle_auth_user_email_confirmed()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NEW.email_confirmed_at IS DISTINCT FROM OLD.email_confirmed_at THEN
+    UPDATE public.profiles
+    SET verified_email = (
+      NEW.email_confirmed_at IS NOT NULL
+      AND lower(COALESCE(NEW.email, '')) LIKE '%@rnsit.ac.in'
+    )
+    WHERE id = NEW.id;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS on_auth_user_email_confirmed ON auth.users;
+CREATE TRIGGER on_auth_user_email_confirmed
+  AFTER UPDATE OF email_confirmed_at ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION public.handle_auth_user_email_confirmed();
+
+-- Guard profile updates: prevent non-admin role/email/verified_email tampering
+CREATE OR REPLACE FUNCTION public.guard_profile_updates()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF auth.uid() IS NOT NULL AND NOT public.is_admin() THEN
+    IF NEW.role IS DISTINCT FROM OLD.role THEN
+      RAISE EXCEPTION 'Unauthorized: role cannot be self-modified.';
+    END IF;
+    IF NEW.verified_email IS DISTINCT FROM OLD.verified_email THEN
+      RAISE EXCEPTION 'Unauthorized: verified_email is controlled by email confirmation.';
+    END IF;
+    IF NEW.email IS DISTINCT FROM OLD.email THEN
+      RAISE EXCEPTION 'Unauthorized: email must be changed through Supabase Auth.';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_guard_profile_updates ON public.profiles;
+CREATE TRIGGER trg_guard_profile_updates
+  BEFORE UPDATE ON public.profiles
+  FOR EACH ROW EXECUTE FUNCTION public.guard_profile_updates();
+
+-- Enforce Handover Rule + immutable item columns at the database trigger layer:
+-- 1. No direct UPDATE may transition an item to `Returned`; it MUST go through
+--    `confirm_physical_handover()` after server-side PIN verification.
+-- 2. Non-staff reporters cannot mutate `id`, `type`, `reporter_id`, or `created_at`.
+CREATE OR REPLACE FUNCTION public.enforce_handover_and_item_guards()
 RETURNS trigger
 LANGUAGE plpgsql
 AS $$
@@ -286,25 +394,75 @@ BEGIN
       RAISE EXCEPTION 'Handover Rule violation: items can only become Returned via confirm_physical_handover() after PIN confirmation.';
     END IF;
   END IF;
+
+  IF OLD.status = 'Returned' AND NEW.status IS DISTINCT FROM 'Returned' THEN
+    RAISE EXCEPTION 'Handover Rule violation: a Returned item cannot be reverted.';
+  END IF;
+
+  IF auth.uid() IS NOT NULL AND NOT public.is_staff() THEN
+    IF NEW.id IS DISTINCT FROM OLD.id
+      OR NEW.type IS DISTINCT FROM OLD.type
+      OR NEW.reporter_id IS DISTINCT FROM OLD.reporter_id
+      OR NEW.created_at IS DISTINCT FROM OLD.created_at
+    THEN
+      RAISE EXCEPTION 'Unauthorized: immutable item fields cannot be modified.';
+    END IF;
+  END IF;
+
   RETURN NEW;
 END;
 $$;
 
 DROP TRIGGER IF EXISTS trg_enforce_handover_rule ON public.items;
-CREATE TRIGGER trg_enforce_handover_rule
+DROP TRIGGER IF EXISTS trg_enforce_handover_and_item_guards ON public.items;
+CREATE TRIGGER trg_enforce_handover_and_item_guards
   BEFORE UPDATE ON public.items
-  FOR EACH ROW EXECUTE FUNCTION public.enforce_handover_rule();
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_handover_and_item_guards();
+
+-- Guard notification updates: owners may only toggle `read`
+CREATE OR REPLACE FUNCTION public.guard_notification_updates()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF auth.uid() IS NOT NULL AND NOT public.is_staff() THEN
+    IF NEW.user_id IS DISTINCT FROM OLD.user_id
+      OR NEW.message IS DISTINCT FROM OLD.message
+      OR NEW.link IS DISTINCT FROM OLD.link
+      OR NEW.created_at IS DISTINCT FROM OLD.created_at
+    THEN
+      RAISE EXCEPTION 'Unauthorized: only notification read state may be updated.';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_guard_notification_updates ON public.notifications;
+CREATE TRIGGER trg_guard_notification_updates
+  BEFORE UPDATE ON public.notifications
+  FOR EACH ROW EXECUTE FUNCTION public.guard_notification_updates();
 
 -- -----------------------------------------------------------------------------
--- 5. Row-Level Security (RLS) Policies
+-- 6. Row-Level Security (RLS) Policies
 -- -----------------------------------------------------------------------------
 
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.item_internal_records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.item_private_proofs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.claims ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
+
+-- Restrict direct anon access to base tables (anon reads public_items view only)
+REVOKE ALL ON public.items FROM anon;
+REVOKE ALL ON public.item_internal_records FROM anon;
+REVOKE ALL ON public.item_private_proofs FROM anon;
+REVOKE ALL ON public.claims FROM anon;
+REVOKE ALL ON public.audit_log FROM anon;
+REVOKE ALL ON public.notifications FROM anon;
+REVOKE ALL ON public.profiles FROM anon;
 
 -- ---- profiles ----
 DROP POLICY IF EXISTS "profiles_select_self_or_staff" ON public.profiles;
@@ -321,11 +479,12 @@ CREATE POLICY "profiles_update_self_no_role_escalation"
     AND role = public.current_user_role()
   );
 
--- ---- items (public-safe fields only; private_details is isolated in item_private_proofs) ----
+-- ---- items (Direct SELECT restricted to reporter or staff; public uses public_items view) ----
 DROP POLICY IF EXISTS "items_public_read" ON public.items;
-CREATE POLICY "items_public_read"
+DROP POLICY IF EXISTS "items_select_reporter_or_staff" ON public.items;
+CREATE POLICY "items_select_reporter_or_staff"
   ON public.items FOR SELECT
-  USING (true);
+  USING (auth.uid() = reporter_id OR public.is_staff());
 
 DROP POLICY IF EXISTS "items_authenticated_insert" ON public.items;
 CREATE POLICY "items_authenticated_insert"
@@ -339,7 +498,7 @@ DROP POLICY IF EXISTS "items_reporter_or_staff_update" ON public.items;
 CREATE POLICY "items_reporter_or_staff_update"
   ON public.items FOR UPDATE
   USING (
-    (auth.uid() = reporter_id AND status <> 'Returned')
+    (auth.uid() = reporter_id AND status NOT IN ('Returned', 'Closed/Withdrawn'))
     OR public.is_staff()
   )
   WITH CHECK (
@@ -349,6 +508,18 @@ CREATE POLICY "items_reporter_or_staff_update"
     )
     OR public.is_staff()
   );
+
+-- ---- item_internal_records (STRICTLY STAFF-ONLY for moderation, reporter name, custodian & handover metadata) ----
+DROP POLICY IF EXISTS "internal_select_staff_only" ON public.item_internal_records;
+CREATE POLICY "internal_select_staff_only"
+  ON public.item_internal_records FOR SELECT
+  USING (public.is_staff());
+
+DROP POLICY IF EXISTS "internal_update_staff_only" ON public.item_internal_records;
+CREATE POLICY "internal_update_staff_only"
+  ON public.item_internal_records FOR UPDATE
+  USING (public.is_staff())
+  WITH CHECK (public.is_staff());
 
 -- ---- item_private_proofs (STRICT PROTECTION FOR private_details) ----
 DROP POLICY IF EXISTS "proofs_select_reporter_or_staff" ON public.item_private_proofs;
@@ -364,8 +535,20 @@ CREATE POLICY "proofs_insert_reporter_or_staff"
 DROP POLICY IF EXISTS "proofs_update_reporter_or_staff" ON public.item_private_proofs;
 CREATE POLICY "proofs_update_reporter_or_staff"
   ON public.item_private_proofs FOR UPDATE
-  USING (auth.uid() = reporter_id OR public.is_staff())
-  WITH CHECK (auth.uid() = reporter_id OR public.is_staff());
+  USING (
+    (
+      auth.uid() = reporter_id
+      AND EXISTS (
+        SELECT 1 FROM public.items i
+        WHERE i.id = item_id
+          AND i.status NOT IN ('Returned', 'Closed/Withdrawn')
+      )
+    )
+    OR public.is_staff()
+  )
+  WITH CHECK (
+    (auth.uid() = reporter_id) OR public.is_staff()
+  );
 
 -- ---- claims (STRICT PROTECTION FOR private_evidence & handover_pin) ----
 DROP POLICY IF EXISTS "claims_select_claimant_or_staff" ON public.claims;
@@ -381,6 +564,14 @@ CREATE POLICY "claims_insert_authenticated_claimant"
     AND status = 'Submitted'
     AND handover_pin IS NULL
     AND reviewed_by IS NULL
+    AND review_note IS NULL
+    AND handover_desk IS NULL
+    AND EXISTS (
+      SELECT 1 FROM public.items i
+      WHERE i.id = item_id
+        AND i.type = 'found'
+        AND i.status IN ('Reported', 'Potential Match')
+    )
   );
 
 DROP POLICY IF EXISTS "claims_update_staff_only" ON public.claims;
@@ -389,16 +580,13 @@ CREATE POLICY "claims_update_staff_only"
   USING (public.is_staff())
   WITH CHECK (public.is_staff());
 
--- ---- audit_log (APPEND-ONLY — no UPDATE or DELETE policies exist) ----
+-- ---- audit_log (APPEND-ONLY — generated via trusted DB RPCs only; no direct client INSERT/UPDATE/DELETE) ----
 DROP POLICY IF EXISTS "audit_select_staff_or_own_actions" ON public.audit_log;
 CREATE POLICY "audit_select_staff_or_own_actions"
   ON public.audit_log FOR SELECT
   USING (public.is_staff() OR actor_id = auth.uid());
 
 DROP POLICY IF EXISTS "audit_insert_authenticated_actor" ON public.audit_log;
-CREATE POLICY "audit_insert_authenticated_actor"
-  ON public.audit_log FOR INSERT
-  WITH CHECK (auth.uid() IS NOT NULL AND actor_id = auth.uid());
 
 -- ---- notifications ----
 DROP POLICY IF EXISTS "notifications_select_owner" ON public.notifications;
@@ -413,15 +601,15 @@ CREATE POLICY "notifications_update_owner"
   WITH CHECK (auth.uid() = user_id);
 
 DROP POLICY IF EXISTS "notifications_insert_self_or_staff" ON public.notifications;
-CREATE POLICY "notifications_insert_self_or_staff"
+CREATE POLICY "notifications_insert_staff_only"
   ON public.notifications FOR INSERT
-  WITH CHECK (auth.uid() = user_id OR public.is_staff());
+  WITH CHECK (public.is_staff());
 
 -- -----------------------------------------------------------------------------
--- 6. Transactional RPCs (Two-Step Handover Rule + Atomic Reporting + Governance)
+-- 7. Transactional RPCs (Atomic Privacy-Safe Reporting + Two-Step Handover)
 -- -----------------------------------------------------------------------------
 
--- 6a. Atomic Report Creation (inserts public `items` + sealed `item_private_proofs` + `audit_log`)
+-- 7a. Atomic Report Creation (inserts `items` + `item_internal_records` + `item_private_proofs` + `audit_log`)
 CREATE OR REPLACE FUNCTION public.create_item_report(
   p_id text,
   p_type public.report_type,
@@ -449,12 +637,12 @@ DECLARE
   v_safe_status public.item_status;
 BEGIN
   IF v_uid IS NULL THEN
-    RAISE EXCEPTION 'Authentication required to create a report.';
+    RETURN jsonb_build_object('ok', false, 'error', 'Authentication required to create a report.');
   END IF;
 
   SELECT * INTO v_profile FROM public.profiles WHERE id = v_uid;
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'User profile not found.';
+    RETURN jsonb_build_object('ok', false, 'error', 'User profile not found.');
   END IF;
 
   v_safe_status := CASE
@@ -464,14 +652,22 @@ BEGIN
 
   INSERT INTO public.items (
     id, type, title, category, description, color, date, time,
-    location, location_detail, photo_url, status,
-    reporter_id, reporter_name, custodian_holder
+    location, location_detail, photo_url, status, reporter_id
   )
   VALUES (
     p_id, p_type, trim(p_title), p_category, trim(p_description),
     trim(p_color), p_date, p_time, p_location,
     COALESCE(NULLIF(trim(p_location_detail), ''), 'General Area'),
-    p_photo_url, v_safe_status, v_uid, v_profile.name,
+    p_photo_url, v_safe_status, v_uid
+  );
+
+  INSERT INTO public.item_internal_records (
+    item_id, reporter_id, reporter_name, custodian_holder
+  )
+  VALUES (
+    p_id,
+    v_uid,
+    v_profile.name,
     COALESCE(NULLIF(trim(p_custodian_holder), ''), p_location || ' Desk')
   );
 
@@ -493,8 +689,175 @@ BEGIN
 END;
 $$;
 
--- 6b. Step 1 of Two-Step Handover Rule: Approve Claim & Issue 6-Digit PIN
---     NOTE: Does NOT transition `items.status` to `Returned`.
+-- 7b. Flag Suspicious Report (Authenticated user can flag without direct write access to internal_records)
+CREATE OR REPLACE FUNCTION public.flag_item_report(
+  p_item_id text,
+  p_reason text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_profile public.profiles%ROWTYPE;
+  v_now timestamptz := now();
+  v_clean_reason text := COALESCE(NULLIF(trim(p_reason), ''), 'Flagged for custodian moderation');
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Authentication required to flag a listing.');
+  END IF;
+
+  SELECT * INTO v_profile FROM public.profiles WHERE id = v_uid;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'User profile not found.');
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM public.items WHERE id = p_item_id) THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Item report not found.');
+  END IF;
+
+  UPDATE public.item_internal_records
+  SET
+    suspicious_flag = jsonb_build_object(
+      'flagged', true,
+      'reason', v_clean_reason,
+      'flaggedBy', v_profile.name,
+      'flaggedAt', v_now
+    ),
+    updated_at = v_now
+  WHERE item_id = p_item_id;
+
+  INSERT INTO public.audit_log (id, actor_id, actor_name, actor_role, action, target_id, summary)
+  VALUES (
+    'AUD-' || substr(md5(gen_random_uuid()::text), 1, 6),
+    v_uid,
+    v_profile.name,
+    v_profile.role,
+    'REPORT_FLAGGED',
+    p_item_id,
+    format('Flagged report %s for moderation review: %s', p_item_id, v_clean_reason)
+  );
+
+  RETURN jsonb_build_object('ok', true);
+END;
+$$;
+
+-- 7c. Clear Moderation Flag (Staff-only)
+CREATE OR REPLACE FUNCTION public.clear_item_flag(
+  p_item_id text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_staff public.profiles%ROWTYPE;
+BEGIN
+  IF v_uid IS NULL OR NOT public.is_staff() THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Only Custodians or Administrators can clear flags.');
+  END IF;
+
+  SELECT * INTO v_staff FROM public.profiles WHERE id = v_uid;
+
+  UPDATE public.item_internal_records
+  SET suspicious_flag = NULL, updated_at = now()
+  WHERE item_id = p_item_id;
+
+  INSERT INTO public.audit_log (id, actor_id, actor_name, actor_role, action, target_id, summary)
+  VALUES (
+    'AUD-' || substr(md5(gen_random_uuid()::text), 1, 6),
+    v_uid,
+    v_staff.name,
+    v_staff.role,
+    'REPORT_FLAG_CLEARED',
+    p_item_id,
+    format('Cleared moderation flag on report %s after custodian review.', p_item_id)
+  );
+
+  RETURN jsonb_build_object('ok', true);
+END;
+$$;
+
+-- 7d. Submit Ownership Claim (Trusted RPC ensures profile identity + server audit entry)
+CREATE OR REPLACE FUNCTION public.submit_ownership_claim(
+  p_claim_id text,
+  p_item_id text,
+  p_private_evidence text,
+  p_identifying_marks text DEFAULT ''
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_profile public.profiles%ROWTYPE;
+  v_item public.items%ROWTYPE;
+  v_now timestamptz := now();
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Authentication required to submit a claim.');
+  END IF;
+
+  SELECT * INTO v_profile FROM public.profiles WHERE id = v_uid;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'User profile not found.');
+  END IF;
+
+  SELECT * INTO v_item FROM public.items WHERE id = p_item_id FOR SHARE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Item report not found.');
+  END IF;
+
+  IF v_item.type <> 'found' OR v_item.status NOT IN ('Reported', 'Potential Match') THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Claims can only be submitted on active found items.');
+  END IF;
+
+  IF length(trim(COALESCE(p_private_evidence, ''))) < 3 THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Private ownership proof is required.');
+  END IF;
+
+  INSERT INTO public.claims (
+    id, item_id, claimant_id, claimant_name, claimant_email,
+    private_evidence, identifying_marks, status, created_at, updated_at
+  )
+  VALUES (
+    p_claim_id, p_item_id, v_uid, v_profile.name, v_profile.email,
+    trim(p_private_evidence), trim(COALESCE(p_identifying_marks, '')),
+    'Submitted', v_now, v_now
+  );
+
+  INSERT INTO public.notifications (id, user_id, message, link)
+  VALUES (
+    'NTF-' || substr(md5(gen_random_uuid()::text), 1, 8),
+    v_uid,
+    format('Ownership claim %s submitted for %s. Private proof sealed for custodian review.', p_claim_id, p_item_id),
+    '/dashboard'
+  );
+
+  INSERT INTO public.audit_log (id, actor_id, actor_name, actor_role, action, target_id, summary)
+  VALUES (
+    'AUD-' || substr(md5(gen_random_uuid()::text), 1, 6),
+    v_uid,
+    v_profile.name,
+    v_profile.role,
+    'CLAIM_SUBMITTED',
+    p_claim_id,
+    format('Submitted ownership claim %s for item %s.', p_claim_id, p_item_id)
+  );
+
+  RETURN jsonb_build_object('ok', true, 'claim_id', p_claim_id);
+END;
+$$;
+
+-- 7e. Step 1 of Two-Step Handover Rule: Approve Claim & Issue Server-Authoritative 6-Digit PIN
+--     Locks BOTH the item and the claim; guarantees at most ONE active approved claim per item;
+--     NEVER transitions `items.status` to `Returned`.
 CREATE OR REPLACE FUNCTION public.approve_claim_for_handover(
   p_claim_id text,
   p_handover_desk text,
@@ -509,6 +872,8 @@ DECLARE
   v_uid uuid := auth.uid();
   v_staff public.profiles%ROWTYPE;
   v_claim public.claims%ROWTYPE;
+  v_item public.items%ROWTYPE;
+  v_existing_approved_id text;
   v_pin text;
   v_desk text;
   v_note text;
@@ -520,15 +885,44 @@ BEGIN
 
   SELECT * INTO v_staff FROM public.profiles WHERE id = v_uid;
   SELECT * INTO v_claim FROM public.claims WHERE id = p_claim_id FOR UPDATE;
-
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'error', 'Claim not found.');
+  END IF;
+
+  -- Lock the associated item FIRST to serialize concurrent approvals & returns
+  SELECT * INTO v_item FROM public.items WHERE id = v_claim.item_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Associated item report not found.');
+  END IF;
+
+  IF v_item.type <> 'found' THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Handover approval applies only to found items.');
+  END IF;
+
+  IF v_item.status IN ('Returned', 'Closed/Withdrawn') THEN
+    RETURN jsonb_build_object('ok', false, 'error', format('Item %s is already %s and cannot accept handover approvals.', v_item.id, v_item.status));
   END IF;
 
   IF v_claim.status NOT IN ('Submitted', 'Under Verification') THEN
     RETURN jsonb_build_object('ok', false, 'error', 'Claim is already finalized.');
   END IF;
 
+  -- Enforce strictly ONE active approved claim per item
+  SELECT id INTO v_existing_approved_id
+  FROM public.claims
+  WHERE item_id = v_claim.item_id
+    AND status = 'Approved for Handover'
+    AND id <> p_claim_id
+  LIMIT 1;
+
+  IF v_existing_approved_id IS NOT NULL THEN
+    RETURN jsonb_build_object(
+      'ok', false,
+      'error', format('Another claim (%s) is already Approved for Handover on item %s. Reject or complete it first.', v_existing_approved_id, v_claim.item_id)
+    );
+  END IF;
+
+  -- Server-authoritative 6-digit PIN generation
   v_pin := (100000 + (abs(('x' || substr(md5(gen_random_uuid()::text || clock_timestamp()::text), 1, 8))::bit(32)::int) % 900000))::text;
   v_desk := COALESCE(NULLIF(trim(p_handover_desk), ''), 'Main Gate Security Office');
   v_note := COALESCE(NULLIF(trim(p_review_note), ''), 'Ownership evidence verified.');
@@ -543,8 +937,24 @@ BEGIN
     updated_at = v_now
   WHERE id = p_claim_id;
 
-  -- Record approval metadata on item WITHOUT setting status = 'Returned'
-  UPDATE public.items
+  -- Record approval metadata in internal custody table WITHOUT setting items.status = 'Returned'
+  INSERT INTO public.item_internal_records (
+    item_id, reporter_id, reporter_name, custodian_holder, handover_record, updated_at
+  )
+  VALUES (
+    v_item.id,
+    v_item.reporter_id,
+    v_staff.name,
+    v_desk,
+    jsonb_build_object(
+      'approvedClaimId', p_claim_id,
+      'approvedBy', v_staff.name,
+      'approvedAt', v_now,
+      'handoverDesk', v_desk
+    ),
+    v_now
+  )
+  ON CONFLICT (item_id) DO UPDATE
   SET
     handover_record = jsonb_build_object(
       'approvedClaimId', p_claim_id,
@@ -552,8 +962,11 @@ BEGIN
       'approvedAt', v_now,
       'handoverDesk', v_desk
     ),
-    updated_at = v_now
-  WHERE id = v_claim.item_id;
+    updated_at = v_now;
+
+  UPDATE public.items
+  SET updated_at = v_now
+  WHERE id = v_item.id;
 
   INSERT INTO public.notifications (id, user_id, message, link)
   VALUES (
@@ -574,12 +987,20 @@ BEGIN
     format('Approved claim %s for handover at %s. Item %s remains open until physical collection is confirmed.', p_claim_id, v_desk, v_claim.item_id)
   );
 
-  RETURN jsonb_build_object('ok', true, 'pin', v_pin, 'claim_id', p_claim_id, 'item_id', v_claim.item_id);
+  RETURN jsonb_build_object(
+    'ok', true,
+    'pin', v_pin,
+    'claim_id', p_claim_id,
+    'item_id', v_claim.item_id,
+    'handover_desk', v_desk
+  );
 END;
 $$;
 
--- 6c. Step 2 of Two-Step Handover Rule: Verify PIN & Confirm Physical Return
+-- 7f. Step 2 of Two-Step Handover Rule: Verify PIN & Confirm Physical Return
 --     ONLY this RPC can set `items.status = 'Returned'`.
+--     Verifies item is not already Returned, verifies claim matches approvedClaimId,
+--     and atomically invalidates/resolves all competing claims on the same item.
 CREATE OR REPLACE FUNCTION public.confirm_physical_handover(
   p_claim_id text,
   p_entered_pin text
@@ -594,6 +1015,8 @@ DECLARE
   v_staff public.profiles%ROWTYPE;
   v_claim public.claims%ROWTYPE;
   v_item public.items%ROWTYPE;
+  v_internal public.item_internal_records%ROWTYPE;
+  v_competing record;
   v_now timestamptz := now();
   v_desk text;
 BEGIN
@@ -608,17 +1031,39 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'error', 'Claim must be Approved for Handover first.');
   END IF;
 
-  IF trim(COALESCE(p_entered_pin, '')) <> COALESCE(v_claim.handover_pin, '') THEN
-    RETURN jsonb_build_object('ok', false, 'error', 'Handover PIN does not match. Physical collection not confirmed.');
-  END IF;
-
+  -- Lock the item and its internal custody record
   SELECT * INTO v_item FROM public.items WHERE id = v_claim.item_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'error', 'Associated item report not found.');
   END IF;
 
+  IF v_item.status = 'Returned' THEN
+    RETURN jsonb_build_object('ok', false, 'error', format('Item %s has already been physically returned.', v_item.id));
+  END IF;
+
+  IF v_item.status = 'Closed/Withdrawn' THEN
+    RETURN jsonb_build_object('ok', false, 'error', format('Item %s is closed/withdrawn and cannot be handed over.', v_item.id));
+  END IF;
+
+  SELECT * INTO v_internal
+  FROM public.item_internal_records
+  WHERE item_id = v_claim.item_id
+  FOR UPDATE;
+
+  IF NOT FOUND
+    OR (v_internal.handover_record ->> 'approvedClaimId') IS DISTINCT FROM p_claim_id
+  THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'This claim is no longer the item''s active approved handover claim.');
+  END IF;
+
+  IF length(COALESCE(v_claim.handover_pin, '')) <> 6
+    OR trim(COALESCE(p_entered_pin, '')) <> v_claim.handover_pin
+  THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Handover PIN does not match. Physical collection not confirmed.');
+  END IF;
+
   v_desk := COALESCE(
-    v_item.handover_record ->> 'handoverDesk',
+    v_internal.handover_record ->> 'handoverDesk',
     v_claim.handover_desk,
     'Main Gate Security Office'
   );
@@ -629,17 +1074,49 @@ BEGIN
   UPDATE public.items
   SET
     status = 'Returned',
+    updated_at = v_now
+  WHERE id = v_claim.item_id;
+
+  UPDATE public.item_internal_records
+  SET
     custodian_holder = 'Returned to Owner',
     handover_record = jsonb_build_object(
       'approvedClaimId', p_claim_id,
-      'approvedBy', COALESCE(v_item.handover_record ->> 'approvedBy', v_staff.name),
-      'approvedAt', COALESCE(v_item.handover_record ->> 'approvedAt', v_now::text),
+      'approvedBy', COALESCE(v_internal.handover_record ->> 'approvedBy', v_staff.name),
+      'approvedAt', COALESCE(v_internal.handover_record ->> 'approvedAt', v_now::text),
       'handoverDesk', v_desk,
       'returnedConfirmedBy', v_staff.name,
       'returnedAt', v_now
     ),
     updated_at = v_now
-  WHERE id = v_claim.item_id;
+  WHERE item_id = v_claim.item_id;
+
+  -- Invalidate / resolve all competing open claims on this item
+  FOR v_competing IN
+    SELECT id, claimant_id
+    FROM public.claims
+    WHERE item_id = v_claim.item_id
+      AND id <> p_claim_id
+      AND status IN ('Submitted', 'Under Verification', 'Approved for Handover')
+    FOR UPDATE
+  LOOP
+    UPDATE public.claims
+    SET
+      status = 'Rejected',
+      handover_pin = NULL,
+      reviewed_by = v_staff.name,
+      review_note = 'Closed automatically: item was physically returned to the verified owner.',
+      updated_at = v_now
+    WHERE id = v_competing.id;
+
+    INSERT INTO public.notifications (id, user_id, message, link)
+    VALUES (
+      'NTF-' || substr(md5(gen_random_uuid()::text), 1, 8),
+      v_competing.claimant_id,
+      format('Claim %s on %s was closed because the item was physically returned to its verified owner.', v_competing.id, v_claim.item_id),
+      '/dashboard'
+    );
+  END LOOP;
 
   INSERT INTO public.notifications (id, user_id, message, link)
   VALUES (
@@ -660,11 +1137,11 @@ BEGIN
     format('Confirmed physical collection of %s via PIN for claim %s. Status updated to Returned.', v_claim.item_id, p_claim_id)
   );
 
-  RETURN jsonb_build_object('ok', true, 'item_id', v_claim.item_id);
+  RETURN jsonb_build_object('ok', true, 'item_id', v_claim.item_id, 'claim_id', p_claim_id);
 END;
 $$;
 
--- 6d. Reject Claim (keeps item report open for independent valid claims)
+-- 7g. Reject Claim (keeps item report open for independent valid claims; clears approval if rejecting an approved claim)
 CREATE OR REPLACE FUNCTION public.reject_claim(
   p_claim_id text,
   p_review_note text DEFAULT ''
@@ -679,6 +1156,7 @@ DECLARE
   v_staff public.profiles%ROWTYPE;
   v_claim public.claims%ROWTYPE;
   v_note text;
+  v_now timestamptz := now();
 BEGIN
   IF v_uid IS NULL OR NOT public.is_staff() THEN
     RETURN jsonb_build_object('ok', false, 'error', 'Only Custodians or Administrators can reject claims.');
@@ -698,10 +1176,18 @@ BEGIN
   UPDATE public.claims
   SET
     status = 'Rejected',
+    handover_pin = NULL,
     reviewed_by = v_staff.name,
     review_note = v_note,
-    updated_at = now()
+    updated_at = v_now
   WHERE id = p_claim_id;
+
+  -- If this claim was previously approved for handover, clear the item's active handover approval pointer
+  UPDATE public.item_internal_records
+  SET handover_record = NULL, updated_at = v_now
+  WHERE item_id = v_claim.item_id
+    AND (handover_record ->> 'approvedClaimId') = p_claim_id
+    AND (handover_record ->> 'returnedAt') IS NULL;
 
   INSERT INTO public.notifications (id, user_id, message, link)
   VALUES (
@@ -726,7 +1212,7 @@ BEGIN
 END;
 $$;
 
--- 6e. Controlled Role Assignment (Admin-only, blocks self-modification)
+-- 7h. Controlled Role Assignment (Admin-only, blocks self-modification)
 CREATE OR REPLACE FUNCTION public.assign_user_role(
   p_target_user_id uuid,
   p_new_role public.user_role
@@ -774,24 +1260,31 @@ BEGIN
 END;
 $$;
 
--- Restrict execute permissions to authenticated sessions
+-- Restrict execute permissions strictly to authenticated sessions
 REVOKE ALL ON FUNCTION public.create_item_report(text, public.report_type, text, text, text, text, date, text, text, text, text, text, text, public.item_status) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.flag_item_report(text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.clear_item_flag(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.submit_ownership_claim(text, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.approve_claim_for_handover(text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.confirm_physical_handover(text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.reject_claim(text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.assign_user_role(uuid, public.user_role) FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION public.create_item_report(text, public.report_type, text, text, text, text, date, text, text, text, text, text, text, public.item_status) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.flag_item_report(text, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.clear_item_flag(text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.submit_ownership_claim(text, text, text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.approve_claim_for_handover(text, text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.confirm_physical_handover(text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.reject_claim(text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.assign_user_role(uuid, public.user_role) TO authenticated;
 
 -- -----------------------------------------------------------------------------
--- 7. Supabase Realtime Publication
+-- 8. Supabase Realtime Publication
 -- -----------------------------------------------------------------------------
--- Note: `item_private_proofs` is intentionally EXCLUDED from Realtime broadcasts
--- so sealed ownership clues never travel over public WebSocket streams.
+-- `item_private_proofs` and `item_internal_records` are intentionally EXCLUDED
+-- from Realtime broadcasts so sealed clues and moderation metadata never travel
+-- over WebSocket streams.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
