@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
 import type {
   AuditEntry,
   CampusZone,
@@ -10,13 +10,18 @@ import type {
   UserRole,
 } from "@/types/found";
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
+const rawSupabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+const rawSupabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+
+const supabaseUrl =
+  typeof rawSupabaseUrl === "string" ? rawSupabaseUrl.trim() : "";
+const supabaseAnonKey =
+  typeof rawSupabaseAnonKey === "string" ? rawSupabaseAnonKey.trim() : "";
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
-export const supabase: SupabaseClient | null = isSupabaseConfigured
-  ? createClient(supabaseUrl!, supabaseAnonKey!, {
+export const supabase = isSupabaseConfigured
+  ? createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
@@ -116,10 +121,7 @@ export function mapProfileRow(row: DbProfileRow): UserAccount {
   };
 }
 
-export function mapItemRow(
-  row: DbItemRow,
-  privateDetails = ""
-): ItemReport {
+export function mapItemRow(row: DbItemRow, privateDetails = ""): ItemReport {
   return {
     id: row.id,
     type: row.type,
