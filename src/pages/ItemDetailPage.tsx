@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
 import {
+  AlertCircle,
   AlertTriangle,
   ArrowLeft,
   Calendar,
@@ -55,10 +56,14 @@ export default function ItemDetailPage() {
   const [claimOpen, setClaimOpen] = useState(false);
   const [evidence, setEvidence] = useState("");
   const [identifyingMarks, setIdentifyingMarks] = useState("");
+  const [claimSubmitting, setClaimSubmitting] = useState(false);
+  const [claimError, setClaimError] = useState<string | null>(null);
   const [claimMsg, setClaimMsg] = useState<string | null>(null);
 
   const [flagOpen, setFlagOpen] = useState(false);
   const [flagReason, setFlagReason] = useState("");
+  const [flagSubmitting, setFlagSubmitting] = useState(false);
+  const [flagError, setFlagError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   const itemClaims = useMemo(
@@ -98,7 +103,9 @@ export default function ItemDetailPage() {
           </p>
           <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
             <Link to="/explore" className="w-full sm:w-auto">
-              <Button className="w-full sm:w-auto">Explore Campus Listings</Button>
+              <Button className="w-full sm:w-auto">
+                Explore Campus Listings
+              </Button>
             </Link>
             <Link to="/" className="w-full sm:w-auto">
               <Button variant="outline" className="w-full sm:w-auto">
@@ -112,9 +119,10 @@ export default function ItemDetailPage() {
   }
 
   const canViewSealedProof =
-    currentUser.role === "admin" ||
-    currentUser.role === "custodian" ||
-    currentUser.id === item.reporterId;
+    Boolean(item.privateDetails) &&
+    (currentUser.role === "admin" ||
+      currentUser.role === "custodian" ||
+      (Boolean(currentUser.id) && currentUser.id === item.reporterId));
 
   const hasApprovedClaim = itemClaims.some(
     (c) => c.status === "Approved for Handover"
@@ -141,25 +149,45 @@ export default function ItemDetailPage() {
     }
   };
 
-  const handleClaimSubmit = (e: React.FormEvent) => {
+  const handleClaimSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!evidence.trim()) return;
-    const created = submitClaim(item.id, evidence, identifyingMarks);
-    setClaimMsg(
-      `Claim ${created.id} submitted. Your private ownership proof is sealed for RNSIT Custodian verification.`
-    );
-    setEvidence("");
-    setIdentifyingMarks("");
+    setClaimError(null);
+    setClaimSubmitting(true);
+    try {
+      const res = await submitClaim(item.id, evidence, identifyingMarks);
+      if (!res.ok || !res.claim) {
+        setClaimError(res.error ?? "Unable to submit ownership claim.");
+        return;
+      }
+      setClaimMsg(
+        `Claim ${res.claim.id} submitted. Your private ownership proof is sealed for RNSIT Custodian verification.`
+      );
+      setEvidence("");
+      setIdentifyingMarks("");
+    } finally {
+      setClaimSubmitting(false);
+    }
   };
 
-  const handleFlagSubmit = (e: React.FormEvent) => {
+  const handleFlagSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    flagSuspiciousReport(
-      item.id,
-      flagReason || "Flagged from item passport for moderator review"
-    );
-    setFlagOpen(false);
-    setFlagReason("");
+    setFlagError(null);
+    setFlagSubmitting(true);
+    try {
+      const res = await flagSuspiciousReport(
+        item.id,
+        flagReason || "Flagged from item passport for moderator review"
+      );
+      if (!res.ok) {
+        setFlagError(res.error ?? "Unable to submit moderation flag.");
+        return;
+      }
+      setFlagOpen(false);
+      setFlagReason("");
+    } finally {
+      setFlagSubmitting(false);
+    }
   };
 
   return (
@@ -180,7 +208,11 @@ export default function ItemDetailPage() {
               className="h-10 flex-1 sm:h-8 sm:flex-none"
               onClick={handleCopy}
             >
-              {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+              {copied ? (
+                <Check className="size-3.5" />
+              ) : (
+                <Copy className="size-3.5" />
+              )}
               {copied ? "Link Copied" : "Copy Link"}
             </Button>
             <Button
@@ -273,7 +305,8 @@ export default function ItemDetailPage() {
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                   {STEPS.map((step, idx) => {
                     const reached =
-                      item.status !== "Closed/Withdrawn" && idx <= activeStepIndex;
+                      item.status !== "Closed/Withdrawn" &&
+                      idx <= activeStepIndex;
                     return (
                       <div
                         key={step.key}
@@ -333,6 +366,7 @@ export default function ItemDetailPage() {
                       onClick={() => {
                         setClaimOpen(true);
                         setClaimMsg(null);
+                        setClaimError(null);
                       }}
                     >
                       <ShieldCheck className="size-4" />
@@ -354,7 +388,10 @@ export default function ItemDetailPage() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setFlagOpen(true)}
+                  onClick={() => {
+                    setFlagOpen(true);
+                    setFlagError(null);
+                  }}
                   className="h-10 w-full sm:ml-auto sm:h-8 sm:w-auto"
                 >
                   <Flag className="size-3.5" />
@@ -408,7 +445,7 @@ export default function ItemDetailPage() {
               </p>
               {itemAudit.length === 0 ? (
                 <p className="mt-3 text-xs text-[#9AA896]">
-                  No audit events recorded for this item yet.
+                  No audit events visible for this session.
                 </p>
               ) : (
                 <div className="mt-4 space-y-2.5">
@@ -437,7 +474,9 @@ export default function ItemDetailPage() {
           <div className="lg:col-span-4">
             <div className="print-card cream-paper-surface mx-auto max-w-sm rounded-2xl border-2 border-[#E5DCC9] p-6 text-[#142620] shadow-2xl lg:sticky lg:top-24 lg:max-w-none">
               <div className="flex items-center justify-between border-b border-[#142620]/15 pb-3">
-                <span className="font-script text-3xl text-[#D66B4F]">Found</span>
+                <span className="font-script text-3xl text-[#D66B4F]">
+                  Found
+                </span>
                 <Badge variant="forest">ITEM PASSPORT</Badge>
               </div>
 
@@ -461,8 +500,8 @@ export default function ItemDetailPage() {
                 Custodian: {item.custodianHolder}
               </p>
               <p className="mt-3 border-t border-[#142620]/12 pt-3 text-[11px] leading-relaxed text-[#27463C]">
-                Scan this campus passport QR code to check recovery status,
-                view desk location, or submit a sealed ownership claim.
+                Scan this campus passport QR code to check recovery status, view
+                desk location, or submit a sealed ownership claim.
               </p>
             </div>
           </div>
@@ -504,6 +543,15 @@ export default function ItemDetailPage() {
             </div>
           ) : (
             <form onSubmit={handleClaimSubmit} className="space-y-4">
+              {claimError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-[#C94C3A]/45 bg-[#C94C3A]/15 px-3.5 py-2.5 text-xs text-[#F7C5BE]"
+                >
+                  <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                  <span>{claimError}</span>
+                </div>
+              )}
               <div>
                 <label
                   htmlFor="passport-claim-evidence"
@@ -542,8 +590,12 @@ export default function ItemDetailPage() {
                 >
                   Cancel
                 </Button>
-                <Button type="submit" className="w-full sm:w-auto">
-                  Submit Sealed Claim
+                <Button
+                  type="submit"
+                  disabled={claimSubmitting}
+                  className="w-full sm:w-auto"
+                >
+                  {claimSubmitting ? "Submitting…" : "Submit Sealed Claim"}
                 </Button>
               </div>
             </form>
@@ -562,6 +614,15 @@ export default function ItemDetailPage() {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleFlagSubmit} className="space-y-4">
+            {flagError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-[#C94C3A]/45 bg-[#C94C3A]/15 px-3.5 py-2.5 text-xs text-[#F7C5BE]"
+              >
+                <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                <span>{flagError}</span>
+              </div>
+            )}
             <Textarea
               required
               value={flagReason}
@@ -580,9 +641,10 @@ export default function ItemDetailPage() {
               <Button
                 type="submit"
                 variant="destructive"
+                disabled={flagSubmitting}
                 className="w-full sm:w-auto"
               >
-                Submit Flag
+                {flagSubmitting ? "Submitting…" : "Submit Flag"}
               </Button>
             </div>
           </form>

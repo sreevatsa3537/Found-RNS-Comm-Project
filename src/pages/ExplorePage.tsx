@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
+  AlertCircle,
   AlertTriangle,
   ArrowUpRight,
   Calendar,
@@ -53,10 +54,14 @@ export default function ExplorePage() {
   const [selectedItem, setSelectedItem] = useState<ItemReport | null>(null);
   const [evidence, setEvidence] = useState("");
   const [identifyingMarks, setIdentifyingMarks] = useState("");
+  const [claimSubmitting, setClaimSubmitting] = useState(false);
+  const [claimError, setClaimError] = useState<string | null>(null);
   const [claimConfirmation, setClaimConfirmation] = useState<string | null>(null);
 
   const [flagItem, setFlagItem] = useState<ItemReport | null>(null);
   const [flagReason, setFlagReason] = useState("");
+  const [flagSubmitting, setFlagSubmitting] = useState(false);
+  const [flagError, setFlagError] = useState<string | null>(null);
 
   const activeFilterCount = [
     typeFilter !== "all",
@@ -95,23 +100,46 @@ export default function ExplorePage() {
     });
   }, [items, query, typeFilter, categoryFilter, zoneFilter, statusFilter]);
 
-  const handleClaimSubmit = (e: React.FormEvent) => {
+  const handleClaimSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedItem || !evidence.trim()) return;
-    const claim = submitClaim(selectedItem.id, evidence, identifyingMarks);
-    setClaimConfirmation(
-      `Claim ${claim.id} submitted. Your private proof is sealed for RNSIT Custodian verification.`
-    );
-    setEvidence("");
-    setIdentifyingMarks("");
+    setClaimError(null);
+    setClaimSubmitting(true);
+    try {
+      const res = await submitClaim(selectedItem.id, evidence, identifyingMarks);
+      if (!res.ok || !res.claim) {
+        setClaimError(res.error ?? "Unable to submit ownership claim.");
+        return;
+      }
+      setClaimConfirmation(
+        `Claim ${res.claim.id} submitted. Your private proof is sealed for RNSIT Custodian verification.`
+      );
+      setEvidence("");
+      setIdentifyingMarks("");
+    } finally {
+      setClaimSubmitting(false);
+    }
   };
 
-  const handleFlagSubmit = (e: React.FormEvent) => {
+  const handleFlagSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!flagItem) return;
-    flagSuspiciousReport(flagItem.id, flagReason || "Suspicious or duplicate listing");
-    setFlagItem(null);
-    setFlagReason("");
+    setFlagError(null);
+    setFlagSubmitting(true);
+    try {
+      const res = await flagSuspiciousReport(
+        flagItem.id,
+        flagReason || "Suspicious or duplicate listing"
+      );
+      if (!res.ok) {
+        setFlagError(res.error ?? "Unable to submit moderation flag.");
+        return;
+      }
+      setFlagItem(null);
+      setFlagReason("");
+    } finally {
+      setFlagSubmitting(false);
+    }
   };
 
   const selectClass =
@@ -159,7 +187,11 @@ export default function ExplorePage() {
             </div>
             <Button
               type="button"
-              variant={mobileFiltersOpen || activeFilterCount > 0 ? "default" : "outline"}
+              variant={
+                mobileFiltersOpen || activeFilterCount > 0
+                  ? "default"
+                  : "outline"
+              }
               className="h-11 shrink-0 px-3.5"
               onClick={() => setMobileFiltersOpen((v) => !v)}
               aria-expanded={mobileFiltersOpen}
@@ -253,7 +285,12 @@ export default function ExplorePage() {
               rule-based match engine can watch for it.
             </p>
             {hasActiveFilters && (
-              <Button size="sm" variant="outline" className="mt-4" onClick={clearFilters}>
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-4"
+                onClick={clearFilters}
+              >
                 Clear Filters
               </Button>
             )}
@@ -331,8 +368,12 @@ export default function ExplorePage() {
                     <p className="flex items-center gap-2 text-[#9AA896]">
                       <Lock className="size-3.5 shrink-0" />
                       <span>
-                        Private verification proof sealed ({itemClaimsCount}{" "}
-                        claim{itemClaimsCount === 1 ? "" : "s"})
+                        Private verification proof sealed
+                        {itemClaimsCount > 0
+                          ? ` (${itemClaimsCount} visible claim${
+                              itemClaimsCount === 1 ? "" : "s"
+                            })`
+                          : ""}
                       </span>
                     </p>
                   </div>
@@ -376,6 +417,7 @@ export default function ExplorePage() {
                         onClick={() => {
                           setSelectedItem(item);
                           setClaimConfirmation(null);
+                          setClaimError(null);
                         }}
                       >
                         <ShieldCheck className="size-3.5" />
@@ -402,7 +444,10 @@ export default function ExplorePage() {
 
                     <button
                       type="button"
-                      onClick={() => setFlagItem(item)}
+                      onClick={() => {
+                        setFlagItem(item);
+                        setFlagError(null);
+                      }}
                       className="flex size-10 items-center justify-center rounded-lg border border-[#F3EDE0]/14 text-[#9AA896] hover:border-[#E78368]/50 hover:text-[#E78368] cursor-pointer sm:size-9"
                       aria-label={`Flag ${item.id} as suspicious`}
                       title="Flag suspicious report"
@@ -456,6 +501,16 @@ export default function ExplorePage() {
                 </div>
               ) : (
                 <form onSubmit={handleClaimSubmit} className="space-y-4">
+                  {claimError && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2 rounded-xl border border-[#C94C3A]/45 bg-[#C94C3A]/15 px-3.5 py-2.5 text-xs text-[#F7C5BE]"
+                    >
+                      <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                      <span>{claimError}</span>
+                    </div>
+                  )}
+
                   <div>
                     <label
                       htmlFor="claim-evidence"
@@ -496,8 +551,12 @@ export default function ExplorePage() {
                     >
                       Cancel
                     </Button>
-                    <Button type="submit" className="w-full sm:w-auto">
-                      Submit Sealed Claim
+                    <Button
+                      type="submit"
+                      disabled={claimSubmitting}
+                      className="w-full sm:w-auto"
+                    >
+                      {claimSubmitting ? "Submitting…" : "Submit Sealed Claim"}
                     </Button>
                   </div>
                 </form>
@@ -525,6 +584,15 @@ export default function ExplorePage() {
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleFlagSubmit} className="space-y-4">
+                {flagError && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 rounded-xl border border-[#C94C3A]/45 bg-[#C94C3A]/15 px-3.5 py-2.5 text-xs text-[#F7C5BE]"
+                  >
+                    <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                    <span>{flagError}</span>
+                  </div>
+                )}
                 <Textarea
                   required
                   value={flagReason}
@@ -543,9 +611,10 @@ export default function ExplorePage() {
                   <Button
                     type="submit"
                     variant="destructive"
+                    disabled={flagSubmitting}
                     className="w-full sm:w-auto"
                   >
-                    Flag for Review
+                    {flagSubmitting ? "Submitting…" : "Flag for Review"}
                   </Button>
                 </div>
               </form>

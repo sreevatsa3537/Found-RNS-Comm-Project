@@ -64,11 +64,14 @@ export default function DashboardPage() {
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   const [syncingManual, setSyncingManual] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [editingItem, setEditingItem] = useState<ItemReport | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editDesc, setEditDesc] = useState("");
   const [editPrivate, setEditPrivate] = useState("");
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const myReports = items.filter((i) => i.reporterId === currentUser.id);
   const myClaims = claims.filter((c) => c.claimantId === currentUser.id);
@@ -163,17 +166,36 @@ export default function DashboardPage() {
     setEditTitle(item.title);
     setEditDesc(item.description);
     setEditPrivate(item.privateDetails);
+    setEditError(null);
   };
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingItem) return;
-    updateReport(editingItem.id, {
-      title: editTitle,
-      description: editDesc,
-      privateDetails: editPrivate,
-    });
-    setEditingItem(null);
+    setEditError(null);
+    setEditSaving(true);
+    try {
+      const res = await updateReport(editingItem.id, {
+        title: editTitle,
+        description: editDesc,
+        privateDetails: editPrivate,
+      });
+      if (!res.ok) {
+        setEditError(res.error ?? "Could not save report changes.");
+        return;
+      }
+      setEditingItem(null);
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const handleWithdraw = async (itemId: string) => {
+    setActionError(null);
+    const res = await withdrawReport(itemId);
+    if (!res.ok) {
+      setActionError(res.error ?? "Could not withdraw report.");
+    }
   };
 
   return (
@@ -253,7 +275,9 @@ export default function DashboardPage() {
                   onClick={() => openAuthModal("signin")}
                 >
                   <LogIn className="size-3.5" />
-                  {isSupabaseEnabled ? "Sign In / Register" : "Register / Sign In"}
+                  {isSupabaseEnabled
+                    ? "Sign In / Register"
+                    : "Register / Sign In"}
                 </Button>
                 {!isSupabaseEnabled && (
                   <Button
@@ -270,6 +294,26 @@ export default function DashboardPage() {
             )}
           </div>
         </div>
+
+        {/* Action Error Banner */}
+        {actionError && (
+          <div
+            role="alert"
+            className="mb-6 flex items-start justify-between gap-3 rounded-2xl border border-[#C94C3A]/45 bg-[#C94C3A]/15 px-4 py-3 text-xs text-[#F7C5BE]"
+          >
+            <span className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 size-4 shrink-0" />
+              <span>{actionError}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setActionError(null)}
+              className="shrink-0 font-mono-code text-[11px] underline cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {/* Supabase Degraded Sync Error Notice */}
         {isSupabaseEnabled && syncStatus === "degraded" && syncError && (
@@ -490,7 +534,7 @@ export default function DashboardPage() {
                             size="sm"
                             variant="destructive"
                             className="h-10 flex-1 sm:h-8 sm:flex-none"
-                            onClick={() => withdrawReport(item.id)}
+                            onClick={() => void handleWithdraw(item.id)}
                           >
                             <Trash2 className="size-3.5" />
                             Close / Withdraw
@@ -552,7 +596,7 @@ export default function DashboardPage() {
         </Tabs>
       </div>
 
-      {/* Institutional Sign-In / Registration Dialog (Supabase Email/Password OR Local Demo Mode) */}
+      {/* Institutional Sign-In / Registration Dialog */}
       <Dialog open={signInOpen} onOpenChange={setSignInOpen}>
         <DialogContent onClose={() => setSignInOpen(false)}>
           <DialogHeader>
@@ -755,6 +799,15 @@ export default function DashboardPage() {
             <DialogTitle>Edit Report {editingItem?.id}</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSaveEdit} className="space-y-4">
+            {editError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-[#C94C3A]/45 bg-[#C94C3A]/15 px-3.5 py-2.5 text-xs text-[#F7C5BE]"
+              >
+                <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                <span>{editError}</span>
+              </div>
+            )}
             <div>
               <label className="mb-1 block font-mono-code text-xs uppercase text-[#9AA896]">
                 Title
@@ -794,8 +847,12 @@ export default function DashboardPage() {
               >
                 Cancel
               </Button>
-              <Button type="submit" className="w-full sm:w-auto">
-                Save Changes
+              <Button
+                type="submit"
+                disabled={editSaving}
+                className="w-full sm:w-auto"
+              >
+                {editSaving ? "Saving…" : "Save Changes"}
               </Button>
             </div>
           </form>

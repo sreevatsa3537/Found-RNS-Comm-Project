@@ -20,11 +20,17 @@ import type {
 } from "@/types/found";
 import { computePotentialMatches } from "@/lib/matching";
 import {
+  applyClaimRejection,
   resolveCompetingClaimsOnReturn,
   validateHandoverApproval,
   validatePhysicalHandover,
   validateRoleAssignment,
 } from "@/lib/handoverLogic";
+import {
+  isDataUri,
+  uploadPublicItemPhoto,
+  validateItemPhotoFile,
+} from "@/lib/storage";
 import {
   isSupabaseConfigured,
   mapAuditRow,
@@ -409,7 +415,7 @@ export interface CreateReportInput {
   time: string;
   location: CampusZone;
   locationDetail: string;
-  photoUrl?: string;
+  photoFile?: File | null;
   privateDetails: string;
   custodianHolder?: string;
 }
@@ -439,22 +445,31 @@ interface FoundContextValue {
   signOutSupabase: () => Promise<void>;
   switchDemoUser: (userId: string) => void;
   registerOrSignIn: (name: string, email: string, usnOrDept: string) => void;
-  createReport: (input: CreateReportInput) => ItemReport;
+  createReport: (
+    input: CreateReportInput
+  ) => Promise<{ ok: boolean; item?: ItemReport; error?: string }>;
   updateReport: (
     itemId: string,
     patch: Partial<
       Pick<ItemReport, "title" | "description" | "locationDetail" | "privateDetails">
     >
-  ) => void;
-  withdrawReport: (itemId: string) => void;
-  flagSuspiciousReport: (itemId: string, reason: string) => void;
-  clearSuspiciousFlag: (itemId: string) => void;
+  ) => Promise<{ ok: boolean; error?: string }>;
+  withdrawReport: (itemId: string) => Promise<{ ok: boolean; error?: string }>;
+  flagSuspiciousReport: (
+    itemId: string,
+    reason: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  clearSuspiciousFlag: (
+    itemId: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   submitClaim: (
     itemId: string,
     privateEvidence: string,
     identifyingMarks: string
-  ) => Claim;
-  markClaimUnderVerification: (claimId: string) => Promise<{ ok: boolean; error?: string }>;
+  ) => Promise<{ ok: boolean; claim?: Claim; error?: string }>;
+  markClaimUnderVerification: (
+    claimId: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   approveClaimForHandover: (
     claimId: string,
     handoverDesk: string,
@@ -502,11 +517,19 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // ONLY persist to localStorage in explicit local demo mode (never for Supabase sessions)
+  // ONLY persist to localStorage in explicit local demo mode (strip any blob/data photo URLs)
   useEffect(() => {
     if (isSupabaseConfigured) return;
     try {
-      localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state));
+      const sanitizedDemo: FoundState = {
+        ...state,
+        items: state.items.map((item) =>
+          item.photoUrl && (isDataUri(item.photoUrl) || item.photoUrl.startsWith("blob:"))
+            ? { ...item, photoUrl: undefined }
+            : item
+        ),
+      };
+      localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(sanitizedDemo));
     } catch {
       // Ignore storage quota errors
     }
@@ -699,7 +722,6 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       const nextUid = session?.user?.id ?? null;
       setAuthUserId(nextUid);
       if (!nextUid) {
-        // Immediately wipe sensitive in-memory state on session expiry / sign-out
         privateProofCacheRef.current.clear();
         internalRecordsCacheRef.current.clear();
         ownItemIdsRef.current.clear();
@@ -912,7 +934,6 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
   };
 
   const switchDemoUser = (userId: string) => {
-    // Strictly disabled when Supabase backend is active
     if (isSupabaseConfigured) return;
     setState((prev) => ({ ...prev, currentUserId: userId }));
   };
@@ -927,7 +948,6 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       if (existing) {
         return { ...prev, currentUserId: existing.id };
       }
-      // Demo mode never auto-grants admin/custodian or verified_email without verification
       const newUser: UserAccount = {
         id: `usr-${Date.now()}`,
         name: name.trim(),
@@ -944,10 +964,113 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  const createReport = (input: CreateReportInput): ItemReport => {
+  // Phase 4 & Phase 5: Validated Supabase Storage upload + awaited server RPC (no false-success optimism)
+  const createReport = async (
+    input: CreateReportInput
+  ): Promise<{ ok: boolean; item?: ItemReport; error?: string }> => {
     const prefix = input.type === "found" ? "FND" : "LST";
     const id = `${prefix}-${Math.floor(2100 + Math.random() * 7800)}`;
     const now = new Date().toISOString();
+
+    let uploadedPhotoUrl: string | undefined;
+
+    if (input.photoFile) {
+      const validation = validateItemPhotoFile(input.photoFile);
+      if (!validation.ok) {
+        return { ok: false, error: validation.error };
+      }
+    }
+
+    const client = supabase;
+    if (client) {
+      if (!authUserId) {
+        return {
+          ok: false,
+          error:
+            "Please sign in with your RNSIT account on the Dashboard before filing a report.",
+        };
+      }
+
+      if (input.photoFile) {
+        const uploadRes = await uploadPublicItemPhoto({
+          file: input.photoFile,
+          userId: authUserId,
+          itemId: id,
+        });
+        if (!uploadRes.ok) {
+          return { ok: false, error: uploadRes.error };
+        }
+        uploadedPhotoUrl = uploadRes.publicUrl;
+      }
+
+      const draftForMatching: ItemReport = {
+        id,
+        type: input.type,
+        title: input.title.trim(),
+        category: input.category,
+        description: input.description.trim(),
+        color: input.color.trim(),
+        date: input.date,
+        time: input.time,
+        location: input.location,
+        locationDetail: input.locationDetail.trim() || "General Area",
+        photoUrl: uploadedPhotoUrl,
+        privateDetails: input.privateDetails.trim(),
+        status: "Reported",
+        reporterId: authUserId,
+        reporterName: currentUser.name,
+        custodianHolder:
+          input.custodianHolder ||
+          (input.type === "found" ? `${input.location} Desk` : "Owner Seeking Item"),
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      const matches = computePotentialMatches(draftForMatching, state.items);
+      const resolvedStatus: ItemReport["status"] =
+        matches.length > 0 ? "Potential Match" : "Reported";
+
+      const { data, error } = await client.rpc("create_item_report", {
+        p_id: draftForMatching.id,
+        p_type: draftForMatching.type,
+        p_title: draftForMatching.title,
+        p_category: draftForMatching.category,
+        p_description: draftForMatching.description,
+        p_color: draftForMatching.color,
+        p_date: draftForMatching.date,
+        p_time: draftForMatching.time,
+        p_location: draftForMatching.location,
+        p_location_detail: draftForMatching.locationDetail,
+        p_photo_url: uploadedPhotoUrl ?? null,
+        p_private_details: draftForMatching.privateDetails,
+        p_custodian_holder: draftForMatching.custodianHolder,
+        p_status: resolvedStatus,
+      });
+
+      if (error) {
+        setSyncError(error.message);
+        return { ok: false, error: `Could not save report: ${error.message}` };
+      }
+
+      const payload = data as { ok?: boolean; error?: string } | null;
+      if (payload && payload.ok === false) {
+        return {
+          ok: false,
+          error: payload.error ?? "Server rejected the report.",
+        };
+      }
+
+      await refreshFromSupabase();
+      return {
+        ok: true,
+        item: { ...draftForMatching, status: resolvedStatus },
+      };
+    }
+
+    // Explicit local demo mode (use temporary session Object URL instead of Base64 in localStorage)
+    if (input.photoFile) {
+      uploadedPhotoUrl = URL.createObjectURL(input.photoFile);
+    }
 
     const newItem: ItemReport = {
       id,
@@ -959,8 +1082,8 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       date: input.date,
       time: input.time,
       location: input.location,
-      locationDetail: input.locationDetail.trim(),
-      photoUrl: input.photoUrl,
+      locationDetail: input.locationDetail.trim() || "General Area",
+      photoUrl: uploadedPhotoUrl,
       privateDetails: input.privateDetails.trim(),
       status: "Reported",
       reporterId: currentUser.id,
@@ -980,45 +1103,6 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       status: resolvedStatus,
     };
 
-    const client = supabase;
-    if (client) {
-      if (!authUserId) {
-        setSyncError("Please sign in with your RNSIT account to submit a report.");
-        return itemWithMatchStatus;
-      }
-      void client
-        .rpc("create_item_report", {
-          p_id: itemWithMatchStatus.id,
-          p_type: itemWithMatchStatus.type,
-          p_title: itemWithMatchStatus.title,
-          p_category: itemWithMatchStatus.category,
-          p_description: itemWithMatchStatus.description,
-          p_color: itemWithMatchStatus.color,
-          p_date: itemWithMatchStatus.date,
-          p_time: itemWithMatchStatus.time,
-          p_location: itemWithMatchStatus.location,
-          p_location_detail: itemWithMatchStatus.locationDetail,
-          p_photo_url: itemWithMatchStatus.photoUrl ?? null,
-          p_private_details: itemWithMatchStatus.privateDetails,
-          p_custodian_holder: itemWithMatchStatus.custodianHolder,
-          p_status: itemWithMatchStatus.status,
-        })
-        .then(({ data, error }) => {
-          const payload = data as { ok?: boolean; error?: string } | null;
-          if (error) {
-            setSyncError(error.message);
-            return;
-          }
-          if (payload && payload.ok === false) {
-            setSyncError(payload.error ?? "Failed to save report.");
-            return;
-          }
-          void refreshFromSupabase();
-        });
-      return itemWithMatchStatus;
-    }
-
-    // Explicit local demo mode
     setState((prev) => {
       const matchedIds = new Set(matches.map((m) => m.candidate.id));
       const updatedItems = prev.items.map((item) =>
@@ -1056,46 +1140,38 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       };
     });
 
-    return itemWithMatchStatus;
+    return { ok: true, item: itemWithMatchStatus };
   };
 
-  const updateReport = (
+  // Phase 3 & 5: Audited RPC update with awaited error reporting
+  const updateReport = async (
     itemId: string,
     patch: Partial<
       Pick<ItemReport, "title" | "description" | "locationDetail" | "privateDetails">
     >
-  ) => {
+  ): Promise<{ ok: boolean; error?: string }> => {
     const client = supabase;
     if (client) {
-      if (!authUserId) return;
-      const publicPatch: Record<string, string> = {};
-      if (patch.title !== undefined) publicPatch.title = patch.title;
-      if (patch.description !== undefined)
-        publicPatch.description = patch.description;
-      if (patch.locationDetail !== undefined)
-        publicPatch.location_detail = patch.locationDetail;
-
-      const ops: PromiseLike<{ error: { message: string } | null }>[] = [];
-      if (Object.keys(publicPatch).length > 0) {
-        ops.push(client.from("items").update(publicPatch).eq("id", itemId));
+      if (!authUserId) {
+        return { ok: false, error: "Authentication required." };
       }
-      if (patch.privateDetails !== undefined) {
-        ops.push(
-          client
-            .from("item_private_proofs")
-            .update({ private_details: patch.privateDetails })
-            .eq("item_id", itemId)
-        );
-      }
-      void Promise.all(ops).then((results) => {
-        const failed = results.find((r) => r.error);
-        if (failed?.error) {
-          setSyncError(failed.error.message);
-          return;
-        }
-        void refreshFromSupabase();
+      const { data, error } = await client.rpc("update_item_report", {
+        p_item_id: itemId,
+        p_title: patch.title ?? null,
+        p_description: patch.description ?? null,
+        p_location_detail: patch.locationDetail ?? null,
+        p_private_details: patch.privateDetails ?? null,
       });
-      return;
+      if (error) {
+        setSyncError(error.message);
+        return { ok: false, error: error.message };
+      }
+      const payload = data as { ok?: boolean; error?: string } | null;
+      if (payload && payload.ok === false) {
+        return { ok: false, error: payload.error ?? "Unable to update report." };
+      }
+      await refreshFromSupabase();
+      return { ok: true };
     }
 
     const now = new Date().toISOString();
@@ -1112,24 +1188,30 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         `Updated report details for ${itemId}.`
       ),
     }));
+    return { ok: true };
   };
 
-  const withdrawReport = (itemId: string) => {
+  const withdrawReport = async (
+    itemId: string
+  ): Promise<{ ok: boolean; error?: string }> => {
     const client = supabase;
     if (client) {
-      if (!authUserId) return;
-      void client
-        .from("items")
-        .update({ status: "Closed/Withdrawn" })
-        .eq("id", itemId)
-        .then(({ error }) => {
-          if (error) {
-            setSyncError(error.message);
-            return;
-          }
-          void refreshFromSupabase();
-        });
-      return;
+      if (!authUserId) {
+        return { ok: false, error: "Authentication required." };
+      }
+      const { data, error } = await client.rpc("withdraw_item_report", {
+        p_item_id: itemId,
+      });
+      if (error) {
+        setSyncError(error.message);
+        return { ok: false, error: error.message };
+      }
+      const payload = data as { ok?: boolean; error?: string } | null;
+      if (payload && payload.ok === false) {
+        return { ok: false, error: payload.error ?? "Unable to withdraw report." };
+      }
+      await refreshFromSupabase();
+      return { ok: true };
     }
 
     const now = new Date().toISOString();
@@ -1148,30 +1230,35 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         `Closed/withdrew item report ${itemId}.`
       ),
     }));
+    return { ok: true };
   };
 
-  const flagSuspiciousReport = (itemId: string, reason: string) => {
+  const flagSuspiciousReport = async (
+    itemId: string,
+    reason: string
+  ): Promise<{ ok: boolean; error?: string }> => {
     const client = supabase;
     if (client) {
       if (!authUserId) {
-        setSyncError("Please sign in to flag a listing for moderation.");
-        return;
+        return {
+          ok: false,
+          error: "Please sign in with your RNSIT account to flag a listing.",
+        };
       }
-      void client
-        .rpc("flag_item_report", { p_item_id: itemId, p_reason: reason })
-        .then(({ data, error }) => {
-          const payload = data as { ok?: boolean; error?: string } | null;
-          if (error) {
-            setSyncError(error.message);
-            return;
-          }
-          if (payload && payload.ok === false) {
-            setSyncError(payload.error ?? "Unable to flag listing.");
-            return;
-          }
-          void refreshFromSupabase();
-        });
-      return;
+      const { data, error } = await client.rpc("flag_item_report", {
+        p_item_id: itemId,
+        p_reason: reason,
+      });
+      if (error) {
+        setSyncError(error.message);
+        return { ok: false, error: error.message };
+      }
+      const payload = data as { ok?: boolean; error?: string } | null;
+      if (payload && payload.ok === false) {
+        return { ok: false, error: payload.error ?? "Unable to flag listing." };
+      }
+      await refreshFromSupabase();
+      return { ok: true };
     }
 
     const now = new Date().toISOString();
@@ -1195,24 +1282,37 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         `Flagged report ${itemId} for moderation review: ${reason}.`
       ),
     }));
+    return { ok: true };
   };
 
-  const clearSuspiciousFlag = (itemId: string) => {
-    if (currentUser.role !== "admin" && currentUser.role !== "custodian") return;
+  const clearSuspiciousFlag = async (
+    itemId: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (currentUser.role !== "admin" && currentUser.role !== "custodian") {
+      return {
+        ok: false,
+        error: "Only Custodians or Administrators can clear flags.",
+      };
+    }
 
     const client = supabase;
     if (client) {
-      if (!authUserId) return;
-      void client
-        .rpc("clear_item_flag", { p_item_id: itemId })
-        .then(({ error }) => {
-          if (error) {
-            setSyncError(error.message);
-            return;
-          }
-          void refreshFromSupabase();
-        });
-      return;
+      if (!authUserId) {
+        return { ok: false, error: "Authentication required." };
+      }
+      const { data, error } = await client.rpc("clear_item_flag", {
+        p_item_id: itemId,
+      });
+      if (error) {
+        setSyncError(error.message);
+        return { ok: false, error: error.message };
+      }
+      const payload = data as { ok?: boolean; error?: string } | null;
+      if (payload && payload.ok === false) {
+        return { ok: false, error: payload.error ?? "Unable to clear flag." };
+      }
+      await refreshFromSupabase();
+      return { ok: true };
     }
 
     const now = new Date().toISOString();
@@ -1231,16 +1331,64 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         `Cleared moderation flag on report ${itemId} after custodian review.`
       ),
     }));
+    return { ok: true };
   };
 
-  const submitClaim = (
+  // Phase 5: Awaited claim submission RPC (never shows success on backend failure)
+  const submitClaim = async (
     itemId: string,
     privateEvidence: string,
     identifyingMarks: string
-  ): Claim => {
+  ): Promise<{ ok: boolean; claim?: Claim; error?: string }> => {
     const now = new Date().toISOString();
+    const claimId = `CLM-${Math.floor(910 + Math.random() * 890)}`;
+
+    const client = supabase;
+    if (client) {
+      if (!authUserId) {
+        return {
+          ok: false,
+          error:
+            "Please sign in with your RNSIT account on the Dashboard to submit a sealed ownership claim.",
+        };
+      }
+      const { data, error } = await client.rpc("submit_ownership_claim", {
+        p_claim_id: claimId,
+        p_item_id: itemId,
+        p_private_evidence: privateEvidence.trim(),
+        p_identifying_marks: identifyingMarks.trim(),
+      });
+      if (error) {
+        setSyncError(error.message);
+        return { ok: false, error: `Could not submit claim: ${error.message}` };
+      }
+      const payload = data as { ok?: boolean; claim_id?: string; error?: string } | null;
+      if (!payload?.ok) {
+        return {
+          ok: false,
+          error: payload?.error ?? "Claim submission failed.",
+        };
+      }
+      await refreshFromSupabase();
+      return {
+        ok: true,
+        claim: {
+          id: payload.claim_id ?? claimId,
+          itemId,
+          claimantId: authUserId,
+          claimantName: currentUser.name,
+          claimantEmail: currentUser.email,
+          privateEvidence: privateEvidence.trim(),
+          identifyingMarks: identifyingMarks.trim(),
+          status: "Submitted",
+          createdAt: now,
+          updatedAt: now,
+        },
+      };
+    }
+
     const newClaim: Claim = {
-      id: `CLM-${Math.floor(910 + Math.random() * 890)}`,
+      id: claimId,
       itemId,
       claimantId: currentUser.id,
       claimantName: currentUser.name,
@@ -1251,34 +1399,6 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       createdAt: now,
       updatedAt: now,
     };
-
-    const client = supabase;
-    if (client) {
-      if (!authUserId) {
-        setSyncError("Please sign in with your RNSIT account to submit a claim.");
-        return newClaim;
-      }
-      void client
-        .rpc("submit_ownership_claim", {
-          p_claim_id: newClaim.id,
-          p_item_id: newClaim.itemId,
-          p_private_evidence: newClaim.privateEvidence,
-          p_identifying_marks: newClaim.identifyingMarks,
-        })
-        .then(({ data, error }) => {
-          const payload = data as { ok?: boolean; error?: string } | null;
-          if (error) {
-            setSyncError(error.message);
-            return;
-          }
-          if (payload && payload.ok === false) {
-            setSyncError(payload.error ?? "Claim submission failed.");
-            return;
-          }
-          void refreshFromSupabase();
-        });
-      return newClaim;
-    }
 
     setState((prev) => ({
       ...prev,
@@ -1303,9 +1423,10 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       ),
     }));
 
-    return newClaim;
+    return { ok: true, claim: newClaim };
   };
 
+  // Phase 3: Audited RPC for moving claim to Under Verification
   const markClaimUnderVerification = async (claimId: string) => {
     if (currentUser.role !== "admin" && currentUser.role !== "custodian") {
       return {
@@ -1319,16 +1440,17 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       if (!authUserId) {
         return { ok: false, error: "Authentication required." };
       }
-      const { error } = await client
-        .from("claims")
-        .update({
-          status: "Under Verification",
-          reviewed_by: currentUser.name,
-        })
-        .eq("id", claimId);
+      const { data, error } = await client.rpc(
+        "mark_claim_under_verification",
+        { p_claim_id: claimId }
+      );
       if (error) {
         setSyncError(error.message);
         return { ok: false, error: error.message };
+      }
+      const payload = data as { ok?: boolean; error?: string } | null;
+      if (payload && payload.ok === false) {
+        return { ok: false, error: payload.error ?? "Unable to update claim." };
       }
       await refreshFromSupabase();
       return { ok: true };
@@ -1358,8 +1480,7 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
     return { ok: true };
   };
 
-  // Phase 2 Handover Integrity:
-  // Server-authoritative PIN generation; awaits RPC completion before returning success.
+  // Phase 2 Handover Integrity: Server-authoritative PIN generation; awaits RPC completion
   const approveClaimForHandover = async (
     claimId: string,
     handoverDesk: string,
@@ -1396,7 +1517,6 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       return { ok: true, pin: payload.pin };
     }
 
-    // Explicit local demo mode
     const targetClaim = state.claims.find((c) => c.id === claimId);
     const targetItem = targetClaim
       ? state.items.find((i) => i.id === targetClaim.itemId)
@@ -1431,7 +1551,6 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
             }
           : c
       ),
-      // HANDOVER RULE: Approved for Handover does NOT mark item as Returned.
       items: prev.items.map((item) =>
         item.id === targetClaim!.itemId
           ? {
@@ -1505,30 +1624,18 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => {
       const targetClaim = prev.claims.find((c) => c.id === claimId);
       if (!targetClaim) return prev;
-      // PRODUCT.md: Rejected claim does NOT automatically close the item report.
+      const { updatedClaims, updatedItems } = applyClaimRejection({
+        claims: prev.claims,
+        items: prev.items,
+        claimId,
+        reviewerName: currentUser.name,
+        reviewNote,
+        nowIso: now,
+      });
       return {
         ...prev,
-        claims: prev.claims.map((c) =>
-          c.id === claimId
-            ? {
-                ...c,
-                status: "Rejected",
-                handoverPin: undefined,
-                reviewedBy: currentUser.name,
-                reviewNote:
-                  reviewNote.trim() ||
-                  "Provided details did not match sealed ownership evidence.",
-                updatedAt: now,
-              }
-            : c
-        ),
-        items: prev.items.map((item) =>
-          item.id === targetClaim.itemId &&
-          item.handoverRecord?.approvedClaimId === claimId &&
-          !item.handoverRecord.returnedAt
-            ? { ...item, handoverRecord: undefined, updatedAt: now }
-            : item
-        ),
+        claims: updatedClaims,
+        items: updatedItems,
         notifications: [
           {
             id: `NTF-${Date.now()}`,
@@ -1552,8 +1659,7 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
     return { ok: true };
   };
 
-  // Phase 2 Handover Integrity:
-  // Server-authoritative PIN check; NEVER optimistically marks item Returned before RPC confirms.
+  // Phase 2 Handover Integrity: Server-authoritative PIN check; no optimistic Returned state
   const confirmPhysicalHandover = async (
     claimId: string,
     enteredPin: string
@@ -1587,7 +1693,6 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       return { ok: true };
     }
 
-    // Explicit local demo mode
     const targetClaim = state.claims.find((c) => c.id === claimId);
     const targetItem = targetClaim
       ? state.items.find((i) => i.id === targetClaim.itemId)

@@ -1,14 +1,17 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
 import {
+  AlertCircle,
   AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
   ImagePlus,
   Lock,
   Printer,
+  ShieldAlert,
   Sparkles,
+  X,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -20,6 +23,7 @@ import {
   computePotentialMatches,
   detectPotentialDuplicates,
 } from "@/lib/matching";
+import { validateItemPhotoFile } from "@/lib/storage";
 import {
   CAMPUS_ZONES,
   ITEM_CATEGORIES,
@@ -31,7 +35,12 @@ import {
 
 export default function ReportPage() {
   const [searchParams] = useSearchParams();
-  const { createReport, items } = useFound();
+  const {
+    createReport,
+    items,
+    isSupabaseEnabled,
+    isSupabaseAuthenticated,
+  } = useFound();
 
   const initialType: ReportType =
     searchParams.get("type") === "lost" ? "lost" : "found";
@@ -55,9 +64,24 @@ export default function ReportPage() {
   const [custodianHolder, setCustodianHolder] = useState(
     "Main Gate Security Office"
   );
-  const [photoUrl, setPhotoUrl] = useState<string | undefined>(undefined);
 
+  // Phase 4: Validated File upload (never Base64 in PostgreSQL)
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [photoPrivacyConfirmed, setPhotoPrivacyConfirmed] = useState(false);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState<ItemReport | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (photoPreviewUrl && photoPreviewUrl.startsWith("blob:")) {
+        URL.revokeObjectURL(photoPreviewUrl);
+      }
+    };
+  }, [photoPreviewUrl]);
 
   // PRODUCT.md Phase 2: Live Duplicate Report Detection
   const duplicateAlerts = useMemo(
@@ -69,33 +93,88 @@ export default function ReportPage() {
     [type, title, category, description, color, location, date, items]
   );
 
-  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") setPhotoUrl(reader.result);
-    };
-    reader.readAsDataURL(file);
+  const clearSelectedPhoto = () => {
+    if (photoPreviewUrl && photoPreviewUrl.startsWith("blob:")) {
+      URL.revokeObjectURL(photoPreviewUrl);
+    }
+    setPhotoFile(null);
+    setPhotoPreviewUrl(null);
+    setPhotoError(null);
+    setPhotoPrivacyConfirmed(false);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    setPhotoError(null);
+    setPhotoPrivacyConfirmed(false);
+
+    if (!file) {
+      clearSelectedPhoto();
+      return;
+    }
+
+    const validation = validateItemPhotoFile(file);
+    if (!validation.ok) {
+      clearSelectedPhoto();
+      setPhotoError(validation.error);
+      e.target.value = "";
+      return;
+    }
+
+    if (photoPreviewUrl && photoPreviewUrl.startsWith("blob:")) {
+      URL.revokeObjectURL(photoPreviewUrl);
+    }
+    setPhotoFile(file);
+    setPhotoPreviewUrl(URL.createObjectURL(file));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const created = createReport({
-      type,
-      title,
-      category,
-      color,
-      description,
-      location,
-      locationDetail: locationDetail || "General Area",
-      date,
-      time,
-      privateDetails,
-      photoUrl,
-      custodianHolder: type === "found" ? custodianHolder : "Owner Seeking Item",
-    });
-    setSubmitted(created);
+    setSubmitError(null);
+
+    if (isSupabaseEnabled && !isSupabaseAuthenticated) {
+      setSubmitError(
+        "Please sign in with your @rnsit.ac.in account on the Dashboard before submitting a report."
+      );
+      return;
+    }
+
+    if (photoFile && !photoPrivacyConfirmed) {
+      setSubmitError(
+        "Please confirm that your public preview photo does not expose USN, phone numbers, serial numbers, or private ID details."
+      );
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await createReport({
+        type,
+        title,
+        category,
+        color,
+        description,
+        location,
+        locationDetail: locationDetail || "General Area",
+        date,
+        time,
+        privateDetails,
+        photoFile,
+        custodianHolder:
+          type === "found" ? custodianHolder : "Owner Seeking Item",
+      });
+
+      if (!res.ok || !res.item) {
+        setSubmitError(
+          res.error ?? "Could not submit your report. Please try again."
+        );
+        return;
+      }
+
+      setSubmitted(res.item);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (submitted) {
@@ -142,7 +221,8 @@ export default function ReportPage() {
                   <strong>Status:</strong> {submitted.status}
                 </p>
                 <p>
-                  <strong>Custodian / Holder:</strong> {submitted.custodianHolder}
+                  <strong>Custodian / Holder:</strong>{" "}
+                  {submitted.custodianHolder}
                 </p>
                 <p className="font-mono-code text-[10px] text-[#27463C]/80">
                   Scan to open /item/{submitted.id}
@@ -207,7 +287,8 @@ export default function ReportPage() {
                   setTitle("");
                   setDescription("");
                   setPrivateDetails("");
-                  setPhotoUrl(undefined);
+                  clearSelectedPhoto();
+                  setSubmitError(null);
                 }}
               >
                 File Another Report
@@ -233,6 +314,21 @@ export default function ReportPage() {
           real owner can claim a recovered item.
         </p>
 
+        {isSupabaseEnabled && !isSupabaseAuthenticated && (
+          <div className="mt-5 flex flex-col justify-between gap-3 rounded-2xl border border-[#E78368]/40 bg-[#0E1D18]/90 px-4 py-3.5 text-xs text-[#F5C3B4] sm:flex-row sm:items-center">
+            <span className="flex items-start gap-2">
+              <ShieldAlert className="mt-0.5 size-4 shrink-0 text-[#E78368]" />
+              <span>
+                Sign in with your <strong>@rnsit.ac.in</strong> account to file
+                a live report on the campus ledger.
+              </span>
+            </span>
+            <Link to="/dashboard" className="shrink-0">
+              <Button size="sm">Sign In on Dashboard</Button>
+            </Link>
+          </div>
+        )}
+
         {initialTag && (
           <div className="mt-4 rounded-xl border border-[#E78368]/35 bg-[#E78368]/10 px-4 py-3 text-xs text-[#F5C3B4]">
             Pre-filled from scanned QR tag: <strong>{initialTag}</strong> (
@@ -240,7 +336,7 @@ export default function ReportPage() {
           </div>
         )}
 
-        {/* Live Duplicate Detection Banner (PRODUCT.md Phase 2) */}
+        {/* Live Duplicate Detection Banner */}
         {duplicateAlerts.length > 0 && (
           <div className="mt-5 rounded-2xl border border-[#E78368]/45 bg-[#0E1D18]/95 p-4 sm:p-5">
             <p className="flex items-center gap-2 font-mono-code text-xs uppercase tracking-wider text-[#E78368]">
@@ -282,6 +378,16 @@ export default function ReportPage() {
           onSubmit={handleSubmit}
           className="mt-6 space-y-6 rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-5 sm:mt-8 sm:p-8"
         >
+          {submitError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-[#C94C3A]/45 bg-[#C94C3A]/15 px-4 py-3 text-xs text-[#F7C5BE]"
+            >
+              <AlertCircle className="mt-0.5 size-4 shrink-0" />
+              <span>{submitError}</span>
+            </div>
+          )}
+
           {/* Separate Lost / Found Flow Toggle */}
           <div>
             <span className="mb-2 block font-mono-code text-xs uppercase tracking-wider text-[#9AA896]">
@@ -299,9 +405,7 @@ export default function ReportPage() {
                       : "border-[#F3EDE0]/16 bg-[#0E1D18]/70 text-[#F3EDE0] hover:border-[#F3EDE0]/35"
                   }`}
                 >
-                  <p className="font-semibold capitalize">
-                    I {mode} an item
-                  </p>
+                  <p className="font-semibold capitalize">I {mode} an item</p>
                   <p
                     className={`mt-0.5 text-xs ${
                       type === mode ? "text-[#12231D]/80" : "text-[#9AA896]"
@@ -476,6 +580,88 @@ export default function ReportPage() {
             />
           </div>
 
+          {/* Public Item Preview Photo (Strictly separated from Private Ownership Evidence) */}
+          <div className="rounded-xl border border-[#F3EDE0]/14 bg-[#0E1D18]/65 p-4 space-y-3">
+            <div>
+              <label
+                htmlFor="rep-photo"
+                className="flex items-center gap-2 font-mono-code text-xs uppercase tracking-wider text-[#F3EDE0]"
+              >
+                <ImagePlus className="size-3.5 shrink-0 text-[#E78368]" />
+                Public Preview Photo (Optional · JPEG, PNG, WebP · Max 3 MB)
+              </label>
+              <p className="mt-1 text-xs leading-relaxed text-[#9AA896]">
+                This photo appears publicly on Explore. Never photograph
+                visible USN numbers, barcodes, serial numbers, phone numbers, or
+                hidden stickers—describe those in the Sealed Private Proof box
+                below instead.
+              </p>
+            </div>
+
+            {category === "ID Cards & Belongings" && (
+              <div className="flex items-start gap-2 rounded-lg border border-[#E78368]/35 bg-[#E78368]/10 px-3 py-2 text-[11px] text-[#F5C3B4]">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                <span>
+                  ID cards contain sensitive personal identifiers. Skip the
+                  public photo or cover the name, USN, barcode, and photo before
+                  uploading.
+                </span>
+              </div>
+            )}
+
+            <input
+              id="rep-photo"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handlePhotoChange}
+              className="block w-full text-xs text-[#B4BFB0] file:mr-3 file:rounded-lg file:border-0 file:bg-[#F3EDE0] file:px-4 file:py-2.5 file:text-xs file:font-semibold file:text-[#142620] hover:file:bg-[#FAF7F0] cursor-pointer"
+            />
+
+            {photoError && (
+              <p
+                role="alert"
+                className="flex items-center gap-1.5 text-xs text-[#F7C5BE]"
+              >
+                <AlertCircle className="size-3.5 shrink-0" />
+                {photoError}
+              </p>
+            )}
+
+            {photoPreviewUrl && photoFile && (
+              <div className="space-y-3 pt-1">
+                <div className="relative inline-block">
+                  <img
+                    src={photoPreviewUrl}
+                    alt="Public preview before upload"
+                    className="h-40 w-full rounded-xl border border-[#F3EDE0]/15 object-cover sm:w-auto"
+                  />
+                  <button
+                    type="button"
+                    onClick={clearSelectedPhoto}
+                    aria-label="Remove selected photo"
+                    className="absolute top-2 right-2 flex size-7 items-center justify-center rounded-full bg-[#0E1D18]/85 text-[#F3EDE0] hover:bg-[#C94C3A] cursor-pointer"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+
+                <label className="flex items-start gap-2.5 text-xs text-[#D9D1C0] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={photoPrivacyConfirmed}
+                    onChange={(e) => setPhotoPrivacyConfirmed(e.target.checked)}
+                    className="mt-0.5 size-4 accent-[#E78368]"
+                  />
+                  <span>
+                    I confirm this public preview photo hides private
+                    identifiers (no readable ID/USN, phone number, serial
+                    number, or secret ownership mark).
+                  </span>
+                </label>
+              </div>
+            )}
+          </div>
+
           {/* Sealed Private Details */}
           <div className="rounded-xl border border-[#E78368]/30 bg-[#0E1D18]/85 p-4">
             <label
@@ -486,8 +672,9 @@ export default function ReportPage() {
               Sealed Private Ownership Proof *
             </label>
             <p className="mt-1 text-xs text-[#9AA896]">
-              Never published on Explore. Used solely by RNSIT custodians to
-              verify ownership claims.
+              Isolated in a private database table and never published on
+              Explore. Used solely by RNSIT custodians to verify ownership
+              claims.
             </p>
             <Textarea
               id="rep-private"
@@ -499,34 +686,18 @@ export default function ReportPage() {
             />
           </div>
 
-          {/* Optional Photo Upload (supports direct phone camera capture via accept="image/*") */}
-          <div>
-            <label
-              htmlFor="rep-photo"
-              className="mb-1.5 flex items-center gap-2 font-mono-code text-xs uppercase tracking-wider text-[#F3EDE0]"
-            >
-              <ImagePlus className="size-3.5 shrink-0 text-[#E78368]" />
-              Item Photo (Optional — avoid showing private ID numbers)
-            </label>
-            <input
-              id="rep-photo"
-              type="file"
-              accept="image/*"
-              onChange={handlePhotoChange}
-              className="block w-full text-xs text-[#B4BFB0] file:mr-3 file:rounded-lg file:border-0 file:bg-[#F3EDE0] file:px-4 file:py-2.5 file:text-xs file:font-semibold file:text-[#142620] hover:file:bg-[#FAF7F0] cursor-pointer"
-            />
-            {photoUrl && (
-              <img
-                src={photoUrl}
-                alt="Uploaded item preview"
-                className="mt-3 h-40 w-full rounded-xl border border-[#F3EDE0]/15 object-cover sm:w-auto"
-              />
-            )}
-          </div>
-
           <div className="flex justify-end pt-2">
-            <Button type="submit" size="lg" className="w-full sm:w-auto">
-              Submit {type === "found" ? "Found" : "Lost"} Report
+            <Button
+              type="submit"
+              size="lg"
+              disabled={submitting}
+              className="w-full sm:w-auto"
+            >
+              {submitting
+                ? photoFile && isSupabaseEnabled
+                  ? "Uploading Photo & Saving…"
+                  : "Saving Report…"
+                : `Submit ${type === "found" ? "Found" : "Lost"} Report`}
             </Button>
           </div>
         </form>

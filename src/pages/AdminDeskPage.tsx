@@ -666,61 +666,92 @@ export default function AdminDeskPage() {
               </div>
             ) : (
               <div className="space-y-4">
-                {flaggedItems.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex flex-col justify-between gap-4 rounded-2xl border border-[#E78368]/40 bg-[#1A3028]/90 p-5 md:flex-row md:items-center"
-                  >
-                    <div>
-                      <p className="flex items-center gap-2 font-mono-code text-xs text-[#E78368]">
-                        <AlertTriangle className="size-4 shrink-0" />
-                        <Link
-                          to={`/item/${item.id}`}
-                          className="underline hover:text-[#F3EDE0]"
-                        >
-                          {item.id}
-                        </Link>{" "}
-                        · Flagged by {item.suspiciousFlag?.flaggedBy}
-                      </p>
-                      <h3 className="mt-1 font-editorial text-2xl text-[#F3EDE0]">
-                        {item.title}
-                      </h3>
-                      <p className="mt-1 text-sm text-[#D9D1C0]">
-                        Reason: {item.suspiciousFlag?.reason}
-                      </p>
-                    </div>
+                {flaggedItems.map((item) => {
+                  const isBusy = busyId === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex flex-col justify-between gap-4 rounded-2xl border border-[#E78368]/40 bg-[#1A3028]/90 p-5 md:flex-row md:items-center"
+                    >
+                      <div>
+                        <p className="flex items-center gap-2 font-mono-code text-xs text-[#E78368]">
+                          <AlertTriangle className="size-4 shrink-0" />
+                          <Link
+                            to={`/item/${item.id}`}
+                            className="underline hover:text-[#F3EDE0]"
+                          >
+                            {item.id}
+                          </Link>{" "}
+                          · Flagged by {item.suspiciousFlag?.flaggedBy}
+                        </p>
+                        <h3 className="mt-1 font-editorial text-2xl text-[#F3EDE0]">
+                          {item.title}
+                        </h3>
+                        <p className="mt-1 text-sm text-[#D9D1C0]">
+                          Reason: {item.suspiciousFlag?.reason}
+                        </p>
+                      </div>
 
-                    <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-10 w-full sm:h-9 sm:w-auto"
-                        onClick={() => {
-                          clearSuspiciousFlag(item.id);
-                          setFeedback(`Cleared moderation flag on ${item.id}.`);
-                        }}
-                      >
-                        <CheckCircle2 className="size-3.5" />
-                        Dismiss Flag
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        className="h-10 w-full sm:h-9 sm:w-auto"
-                        onClick={() => {
-                          withdrawReport(item.id);
-                          clearSuspiciousFlag(item.id);
-                          setFeedback(
-                            `Closed report ${item.id} and resolved moderation alert.`
-                          );
-                        }}
-                      >
-                        <Trash2 className="size-3.5" />
-                        Close Listing
-                      </Button>
+                      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={isBusy}
+                          className="h-10 w-full sm:h-9 sm:w-auto"
+                          onClick={async () => {
+                            setBusyId(item.id);
+                            try {
+                              const res = await clearSuspiciousFlag(item.id);
+                              setFeedback(
+                                res.ok
+                                  ? `Cleared moderation flag on ${item.id}.`
+                                  : res.error ?? "Unable to clear flag."
+                              );
+                            } finally {
+                              setBusyId(null);
+                            }
+                          }}
+                        >
+                          <CheckCircle2 className="size-3.5" />
+                          Dismiss Flag
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          disabled={isBusy}
+                          className="h-10 w-full sm:h-9 sm:w-auto"
+                          onClick={async () => {
+                            setBusyId(item.id);
+                            try {
+                              const withdrawRes = await withdrawReport(item.id);
+                              if (!withdrawRes.ok) {
+                                setFeedback(
+                                  withdrawRes.error ??
+                                    "Could not close report."
+                                );
+                                return;
+                              }
+                              const clearRes = await clearSuspiciousFlag(
+                                item.id
+                              );
+                              setFeedback(
+                                clearRes.ok
+                                  ? `Closed report ${item.id} and resolved moderation alert.`
+                                  : clearRes.error ??
+                                      `Closed ${item.id}, but flag could not be cleared.`
+                              );
+                            } finally {
+                              setBusyId(null);
+                            }
+                          }}
+                        >
+                          <Trash2 className="size-3.5" />
+                          Close Listing
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </TabsContent>
