@@ -80,6 +80,37 @@
   }
 }
 
+/* Consistent native select controls: align the chevron and reserve right-side breathing room. */
+@layer base {
+  select:not([multiple]) {
+    -webkit-appearance: none;
+    appearance: none;
+    padding-inline-end: 2.75rem !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23E78368' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.9rem center;
+    background-size: 0.95rem;
+    cursor: pointer;
+  }
+
+  select:not([multiple])::-ms-expand {
+    display: none;
+  }
+
+  select:not([multiple]):disabled {
+    cursor: not-allowed;
+  }
+
+  .cream-paper-surface select:not([multiple]) {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23142620' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+
+  select:not([multiple]):focus-visible {
+    outline: 2px solid var(--coral-500);
+    outline-offset: 2px;
+  }
+}
+
 /* Tactile Forest Architectural Grid + Warm Paper Wash (Zero Video, Zero Neon) */
 .forest-ledger-bg {
   background-color: var(--forest-900);
