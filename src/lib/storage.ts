@@ -1,0 +1,111 @@
+import { supabase } from "@/lib/supabase";
+
+export const ITEM_PHOTOS_BUCKET = "item-photos";
+export const MAX_PHOTO_BYTES = 3 * 1024 * 1024; // 3 MB
+
+export const ALLOWED_PHOTO_MIME_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+] as const;
+
+const MIME_TO_EXT: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+
+export interface PhotoValidationInput {
+  name: string;
+  type: string;
+  size: number;
+}
+
+export function isDataUri(value: string | undefined | null): boolean {
+  if (!value) return false;
+  return /^\s*data:/i.test(value);
+}
+
+export function validateItemPhotoFile(
+  file: PhotoValidationInput
+): { ok: true; extension: string } | { ok: false; error: string } {
+  const mime = (file.type || "").toLowerCase();
+  if (
+    !ALLOWED_PHOTO_MIME_TYPES.includes(
+      mime as (typeof ALLOWED_PHOTO_MIME_TYPES)[number]
+    )
+  ) {
+    return {
+      ok: false,
+      error:
+        "Unsupported image format. Please upload a JPEG, PNG, or WebP photo (SVG and documents are not allowed).",
+    };
+  }
+
+  if (file.size <= 0) {
+    return { ok: false, error: "Selected image file is empty." };
+  }
+
+  if (file.size > MAX_PHOTO_BYTES) {
+    const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+    return {
+      ok: false,
+      error: `Image is too large (${sizeMb} MB). Maximum allowed size is 3 MB.`,
+    };
+  }
+
+  return { ok: true, extension: MIME_TO_EXT[mime] ?? "jpg" };
+}
+
+/**
+ * Uploads a validated public preview photo to Supabase Storage under
+ * `${userId}/${itemId}-${timestamp}.${ext}`.
+ * Never stores Base64 Data URLs in PostgreSQL.
+ */
+export async function uploadPublicItemPhoto(params: {
+  file: File;
+  userId: string;
+  itemId: string;
+}): Promise<{ ok: true; publicUrl: string } | { ok: false; error: string }> {
+  const validation = validateItemPhotoFile(params.file);
+  if (!validation.ok) return validation;
+
+  const client = supabase;
+  if (!client) {
+    return {
+      ok: false,
+      error: "Supabase Storage is not configured in this environment.",
+    };
+  }
+
+  const safeItemId = params.itemId.replace(/[^a-zA-Z0-9_-]/g, "");
+  const objectPath = `${params.userId}/${safeItemId}-${Date.now()}.${validation.extension}`;
+
+  const { error: uploadError } = await client.storage
+    .from(ITEM_PHOTOS_BUCKET)
+    .upload(objectPath, params.file, {
+      contentType: params.file.type,
+      cacheControl: "3600",
+      upsert: false,
+    });
+
+  if (uploadError) {
+    return {
+      ok: false,
+      error: `Photo upload failed: ${uploadError.message}. Confirm the 'item-photos' bucket exists in Supabase Storage.`,
+    };
+  }
+
+  const { data } = client.storage
+    .from(ITEM_PHOTOS_BUCKET)
+    .getPublicUrl(objectPath);
+
+  if (!data?.publicUrl || isDataUri(data.publicUrl)) {
+    return {
+      ok: false,
+      error: "Storage upload succeeded but did not return a valid public URL.",
+    };
+  }
+
+  return { ok: true, publicUrl: data.publicUrl };
+}

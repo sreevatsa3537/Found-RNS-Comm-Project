@@ -1,6 +1,7 @@
 -- =============================================================================
 -- FOUND — RNS Institute of Technology (RNSIT), Bengaluru
--- Supabase PostgreSQL Schema, Strict Row-Level Security (RLS) & Handover RPCs
+-- Supabase PostgreSQL Schema, Strict Row-Level Security (RLS),
+-- Trusted Audit RPCs, Two-Step Handover Integrity & Storage Policies
 -- =============================================================================
 -- Security & Integrity Guarantees Enforced at the Database Layer:
 --   1. Public Privacy Separation:
@@ -25,9 +26,15 @@
 --        `approvedClaimId`, checks PIN server-side, marks item `Returned`, and
 --        atomically rejects/invalidates competing claims.
 --      - `BEFORE UPDATE` trigger blocks any direct status='Returned' bypass.
---   4. Column-Immutability & Role Governance:
---      - Triggers block non-staff from altering `role`, `verified_email`,
---        `reporter_id`, `type`, or notification contents.
+--   4. Trusted Audit Trail & Auth Governance:
+--      - `audit_log` has NO direct client INSERT/UPDATE/DELETE RLS policies;
+--        every audit entry is generated inside `SECURITY DEFINER` RPCs using
+--        the authenticated `public.profiles.role` (never client-supplied data).
+--      - `verified_email` requires actual `auth.users.email_confirmed_at`.
+--   5. Safe Media Uploads:
+--      - `items.photo_url` rejects Base64 `data:` URIs at the DB layer.
+--      - Supabase Storage bucket `item-photos` enforces 3 MB max size,
+--        JPEG/PNG/WebP MIME allowlist, and user-folder ownership RLS.
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
@@ -109,7 +116,10 @@ CREATE TABLE IF NOT EXISTS public.items (
   time text NOT NULL,
   location text NOT NULL,
   location_detail text NOT NULL DEFAULT 'General Area',
-  photo_url text,
+  photo_url text CHECK (
+    photo_url IS NULL
+    OR (photo_url ~* '^https?://' AND photo_url !~* '^data:')
+  ),
   status public.item_status NOT NULL DEFAULT 'Reported',
   reporter_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -601,12 +611,13 @@ CREATE POLICY "notifications_update_owner"
   WITH CHECK (auth.uid() = user_id);
 
 DROP POLICY IF EXISTS "notifications_insert_self_or_staff" ON public.notifications;
+DROP POLICY IF EXISTS "notifications_insert_staff_only" ON public.notifications;
 CREATE POLICY "notifications_insert_staff_only"
   ON public.notifications FOR INSERT
   WITH CHECK (public.is_staff());
 
 -- -----------------------------------------------------------------------------
--- 7. Transactional RPCs (Atomic Privacy-Safe Reporting + Two-Step Handover)
+-- 7. Transactional RPCs (Atomic Reporting, Trusted Audit, Two-Step Handover)
 -- -----------------------------------------------------------------------------
 
 -- 7a. Atomic Report Creation (inserts `items` + `item_internal_records` + `item_private_proofs` + `audit_log`)
@@ -635,6 +646,7 @@ DECLARE
   v_uid uuid := auth.uid();
   v_profile public.profiles%ROWTYPE;
   v_safe_status public.item_status;
+  v_clean_photo text := NULLIF(trim(COALESCE(p_photo_url, '')), '');
 BEGIN
   IF v_uid IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'error', 'Authentication required to create a report.');
@@ -643,6 +655,10 @@ BEGIN
   SELECT * INTO v_profile FROM public.profiles WHERE id = v_uid;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'error', 'User profile not found.');
+  END IF;
+
+  IF v_clean_photo IS NOT NULL AND (v_clean_photo ~* '^data:' OR v_clean_photo !~* '^https?://') THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Invalid photo URL: upload images via Supabase Storage rather than Base64 data URIs.');
   END IF;
 
   v_safe_status := CASE
@@ -658,7 +674,7 @@ BEGIN
     p_id, p_type, trim(p_title), p_category, trim(p_description),
     trim(p_color), p_date, p_time, p_location,
     COALESCE(NULLIF(trim(p_location_detail), ''), 'General Area'),
-    p_photo_url, v_safe_status, v_uid
+    v_clean_photo, v_safe_status, v_uid
   );
 
   INSERT INTO public.item_internal_records (
@@ -689,7 +705,133 @@ BEGIN
 END;
 $$;
 
--- 7b. Flag Suspicious Report (Authenticated user can flag without direct write access to internal_records)
+-- 7b. Audited Report Update (Reporter or Staff; never touches moderation/handover fields)
+CREATE OR REPLACE FUNCTION public.update_item_report(
+  p_item_id text,
+  p_title text DEFAULT NULL,
+  p_description text DEFAULT NULL,
+  p_location_detail text DEFAULT NULL,
+  p_private_details text DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_profile public.profiles%ROWTYPE;
+  v_item public.items%ROWTYPE;
+  v_now timestamptz := now();
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Authentication required to update a report.');
+  END IF;
+
+  SELECT * INTO v_profile FROM public.profiles WHERE id = v_uid;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'User profile not found.');
+  END IF;
+
+  SELECT * INTO v_item FROM public.items WHERE id = p_item_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Item report not found.');
+  END IF;
+
+  IF v_item.reporter_id <> v_uid AND NOT public.is_staff() THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Only the original reporter or campus staff can edit this report.');
+  END IF;
+
+  IF v_item.status IN ('Returned', 'Closed/Withdrawn') THEN
+    RETURN jsonb_build_object('ok', false, 'error', format('Cannot edit report %s because it is already %s.', p_item_id, v_item.status));
+  END IF;
+
+  UPDATE public.items
+  SET
+    title = COALESCE(NULLIF(trim(p_title), ''), title),
+    description = COALESCE(NULLIF(trim(p_description), ''), description),
+    location_detail = COALESCE(NULLIF(trim(p_location_detail), ''), location_detail),
+    updated_at = v_now
+  WHERE id = p_item_id;
+
+  IF p_private_details IS NOT NULL AND trim(p_private_details) <> '' THEN
+    UPDATE public.item_private_proofs
+    SET private_details = trim(p_private_details), updated_at = v_now
+    WHERE item_id = p_item_id;
+  END IF;
+
+  INSERT INTO public.audit_log (id, actor_id, actor_name, actor_role, action, target_id, summary)
+  VALUES (
+    'AUD-' || substr(md5(gen_random_uuid()::text), 1, 6),
+    v_uid,
+    v_profile.name,
+    v_profile.role,
+    'REPORT_UPDATED',
+    p_item_id,
+    format('Updated report details for %s.', p_item_id)
+  );
+
+  RETURN jsonb_build_object('ok', true);
+END;
+$$;
+
+-- 7c. Audited Report Withdrawal / Closure (Reporter or Staff; blocks withdrawing Returned items)
+CREATE OR REPLACE FUNCTION public.withdraw_item_report(
+  p_item_id text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_profile public.profiles%ROWTYPE;
+  v_item public.items%ROWTYPE;
+  v_now timestamptz := now();
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Authentication required to close a report.');
+  END IF;
+
+  SELECT * INTO v_profile FROM public.profiles WHERE id = v_uid;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'User profile not found.');
+  END IF;
+
+  SELECT * INTO v_item FROM public.items WHERE id = p_item_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Item report not found.');
+  END IF;
+
+  IF v_item.reporter_id <> v_uid AND NOT public.is_staff() THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Only the original reporter or campus staff can close this report.');
+  END IF;
+
+  IF v_item.status = 'Returned' THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'A physically returned item cannot be withdrawn.');
+  END IF;
+
+  UPDATE public.items
+  SET status = 'Closed/Withdrawn', updated_at = v_now
+  WHERE id = p_item_id;
+
+  INSERT INTO public.audit_log (id, actor_id, actor_name, actor_role, action, target_id, summary)
+  VALUES (
+    'AUD-' || substr(md5(gen_random_uuid()::text), 1, 6),
+    v_uid,
+    v_profile.name,
+    v_profile.role,
+    'REPORT_WITHDRAWN',
+    p_item_id,
+    format('Closed/withdrew item report %s.', p_item_id)
+  );
+
+  RETURN jsonb_build_object('ok', true);
+END;
+$$;
+
+-- 7d. Flag Suspicious Report (Authenticated user can flag without direct write access to internal_records)
 CREATE OR REPLACE FUNCTION public.flag_item_report(
   p_item_id text,
   p_reason text
@@ -744,7 +886,7 @@ BEGIN
 END;
 $$;
 
--- 7c. Clear Moderation Flag (Staff-only)
+-- 7e. Clear Moderation Flag (Staff-only)
 CREATE OR REPLACE FUNCTION public.clear_item_flag(
   p_item_id text
 )
@@ -782,7 +924,7 @@ BEGIN
 END;
 $$;
 
--- 7d. Submit Ownership Claim (Trusted RPC ensures profile identity + server audit entry)
+-- 7f. Submit Ownership Claim (Trusted RPC ensures profile identity + server audit entry)
 CREATE OR REPLACE FUNCTION public.submit_ownership_claim(
   p_claim_id text,
   p_item_id text,
@@ -855,7 +997,63 @@ BEGIN
 END;
 $$;
 
--- 7e. Step 1 of Two-Step Handover Rule: Approve Claim & Issue Server-Authoritative 6-Digit PIN
+-- 7g. Mark Claim Under Verification (Staff-only, writes server audit log)
+CREATE OR REPLACE FUNCTION public.mark_claim_under_verification(
+  p_claim_id text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_staff public.profiles%ROWTYPE;
+  v_claim public.claims%ROWTYPE;
+  v_now timestamptz := now();
+BEGIN
+  IF v_uid IS NULL OR NOT public.is_staff() THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Only Custodians or Administrators can update verification state.');
+  END IF;
+
+  SELECT * INTO v_staff FROM public.profiles WHERE id = v_uid;
+  SELECT * INTO v_claim FROM public.claims WHERE id = p_claim_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Claim not found.');
+  END IF;
+
+  IF v_claim.status <> 'Submitted' THEN
+    RETURN jsonb_build_object('ok', false, 'error', format('Claim %s is already %s.', p_claim_id, v_claim.status));
+  END IF;
+
+  UPDATE public.claims
+  SET status = 'Under Verification', reviewed_by = v_staff.name, updated_at = v_now
+  WHERE id = p_claim_id;
+
+  INSERT INTO public.notifications (id, user_id, message, link)
+  VALUES (
+    'NTF-' || substr(md5(gen_random_uuid()::text), 1, 8),
+    v_claim.claimant_id,
+    format('Your claim %s on %s is now Under Verification by %s.', p_claim_id, v_claim.item_id, v_staff.name),
+    '/dashboard'
+  );
+
+  INSERT INTO public.audit_log (id, actor_id, actor_name, actor_role, action, target_id, summary)
+  VALUES (
+    'AUD-' || substr(md5(gen_random_uuid()::text), 1, 6),
+    v_uid,
+    v_staff.name,
+    v_staff.role,
+    'CLAIM_UNDER_VERIFICATION',
+    p_claim_id,
+    format('Moved claim %s to Under Verification.', p_claim_id)
+  );
+
+  RETURN jsonb_build_object('ok', true);
+END;
+$$;
+
+-- 7h. Step 1 of Two-Step Handover Rule: Approve Claim & Issue Server-Authoritative 6-Digit PIN
 --     Locks BOTH the item and the claim; guarantees at most ONE active approved claim per item;
 --     NEVER transitions `items.status` to `Returned`.
 CREATE OR REPLACE FUNCTION public.approve_claim_for_handover(
@@ -997,7 +1195,7 @@ BEGIN
 END;
 $$;
 
--- 7f. Step 2 of Two-Step Handover Rule: Verify PIN & Confirm Physical Return
+-- 7i. Step 2 of Two-Step Handover Rule: Verify PIN & Confirm Physical Return
 --     ONLY this RPC can set `items.status = 'Returned'`.
 --     Verifies item is not already Returned, verifies claim matches approvedClaimId,
 --     and atomically invalidates/resolves all competing claims on the same item.
@@ -1141,7 +1339,7 @@ BEGIN
 END;
 $$;
 
--- 7g. Reject Claim (keeps item report open for independent valid claims; clears approval if rejecting an approved claim)
+-- 7j. Reject Claim (keeps item report open for independent valid claims; clears approval if rejecting an approved claim)
 CREATE OR REPLACE FUNCTION public.reject_claim(
   p_claim_id text,
   p_review_note text DEFAULT ''
@@ -1212,7 +1410,7 @@ BEGIN
 END;
 $$;
 
--- 7h. Controlled Role Assignment (Admin-only, blocks self-modification)
+-- 7k. Controlled Role Assignment (Admin-only, blocks self-modification)
 CREATE OR REPLACE FUNCTION public.assign_user_role(
   p_target_user_id uuid,
   p_new_role public.user_role
@@ -1262,25 +1460,76 @@ $$;
 
 -- Restrict execute permissions strictly to authenticated sessions
 REVOKE ALL ON FUNCTION public.create_item_report(text, public.report_type, text, text, text, text, date, text, text, text, text, text, text, public.item_status) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.update_item_report(text, text, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.withdraw_item_report(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.flag_item_report(text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.clear_item_flag(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.submit_ownership_claim(text, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.mark_claim_under_verification(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.approve_claim_for_handover(text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.confirm_physical_handover(text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.reject_claim(text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.assign_user_role(uuid, public.user_role) FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION public.create_item_report(text, public.report_type, text, text, text, text, date, text, text, text, text, text, text, public.item_status) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.update_item_report(text, text, text, text, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.withdraw_item_report(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.flag_item_report(text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.clear_item_flag(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.submit_ownership_claim(text, text, text, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.mark_claim_under_verification(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.approve_claim_for_handover(text, text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.confirm_physical_handover(text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.reject_claim(text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.assign_user_role(uuid, public.user_role) TO authenticated;
 
 -- -----------------------------------------------------------------------------
--- 8. Supabase Realtime Publication
+-- 8. Supabase Storage Bucket & Policies (Public Safe Previews ONLY)
+-- -----------------------------------------------------------------------------
+-- Enforces 3 MB max file size and image/jpeg, image/png, image/webp MIME types.
+-- Private ownership evidence is NEVER uploaded to this public bucket.
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'item-photos',
+  'item-photos',
+  true,
+  3145728,
+  ARRAY['image/jpeg', 'image/png', 'image/webp']
+)
+ON CONFLICT (id) DO UPDATE
+SET
+  public = true,
+  file_size_limit = 3145728,
+  allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp'];
+
+DROP POLICY IF EXISTS "item_photos_public_read" ON storage.objects;
+CREATE POLICY "item_photos_public_read"
+  ON storage.objects FOR SELECT
+  USING (bucket_id = 'item-photos');
+
+DROP POLICY IF EXISTS "item_photos_authenticated_upload_own_folder" ON storage.objects;
+CREATE POLICY "item_photos_authenticated_upload_own_folder"
+  ON storage.objects FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    bucket_id = 'item-photos'
+    AND (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+DROP POLICY IF EXISTS "item_photos_owner_or_staff_delete" ON storage.objects;
+CREATE POLICY "item_photos_owner_or_staff_delete"
+  ON storage.objects FOR DELETE
+  TO authenticated
+  USING (
+    bucket_id = 'item-photos'
+    AND (
+      (storage.foldername(name))[1] = auth.uid()::text
+      OR public.is_staff()
+    )
+  );
+
+-- -----------------------------------------------------------------------------
+-- 9. Supabase Realtime Publication
 -- -----------------------------------------------------------------------------
 -- `item_private_proofs` and `item_internal_records` are intentionally EXCLUDED
 -- from Realtime broadcasts so sealed clues and moderation metadata never travel

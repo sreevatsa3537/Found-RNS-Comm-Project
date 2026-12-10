@@ -54,6 +54,25 @@ export function canViewPrivateProof(
   return Boolean(actor.id && item.reporterId && actor.id === item.reporterId);
 }
 
+/**
+ * Ensures local demo users can NEVER be mistaken for authenticated Supabase users.
+ */
+export function isAuthorizedBackendSession(params: {
+  isSupabaseEnabled: boolean;
+  isSupabaseAuthenticated: boolean;
+  actor: Pick<UserAccount, "id" | "role"> | null;
+}): boolean {
+  if (!params.actor) return false;
+  if (params.isSupabaseEnabled) {
+    return (
+      params.isSupabaseAuthenticated &&
+      !params.actor.id.startsWith("usr-") &&
+      params.actor.id !== "guest-public"
+    );
+  }
+  return true;
+}
+
 export function validateRoleAssignment(
   actor: Pick<UserAccount, "id" | "role"> | null,
   targetUserId: string
@@ -171,6 +190,51 @@ export function validatePhysicalHandover(params: {
 }
 
 /**
+ * Pure helper implementing PRODUCT.md rule:
+ * A rejected claim NEVER automatically closes the item report.
+ */
+export function applyClaimRejection(params: {
+  claims: Claim[];
+  items: ItemReport[];
+  claimId: string;
+  reviewerName: string;
+  reviewNote: string;
+  nowIso: string;
+}): { updatedClaims: Claim[]; updatedItems: ItemReport[] } {
+  const { claims, items, claimId, reviewerName, reviewNote, nowIso } = params;
+  const target = claims.find((c) => c.id === claimId);
+  if (!target) {
+    return { updatedClaims: claims, updatedItems: items };
+  }
+
+  const updatedClaims = claims.map((c) =>
+    c.id === claimId
+      ? {
+          ...c,
+          status: "Rejected" as const,
+          handoverPin: undefined,
+          reviewedBy: reviewerName,
+          reviewNote:
+            reviewNote.trim() ||
+            "Provided details did not match sealed ownership evidence.",
+          updatedAt: nowIso,
+        }
+      : c
+  );
+
+  // Item remains in its open status; only clear unreturned handover pointer if this claim held it
+  const updatedItems = items.map((item) =>
+    item.id === target.itemId &&
+    item.handoverRecord?.approvedClaimId === claimId &&
+    !item.handoverRecord.returnedAt
+      ? { ...item, handoverRecord: undefined, updatedAt: nowIso }
+      : item
+  );
+
+  return { updatedClaims, updatedItems };
+}
+
+/**
  * Pure helper that resolves competing claims once a winning claim physically returns an item.
  */
 export function resolveCompetingClaimsOnReturn(
@@ -179,7 +243,10 @@ export function resolveCompetingClaimsOnReturn(
   itemId: string,
   reviewerName: string,
   nowIso: string
-): { updatedClaims: Claim[]; closedClaimants: Array<{ claimId: string; claimantId: string }> } {
+): {
+  updatedClaims: Claim[];
+  closedClaimants: Array<{ claimId: string; claimantId: string }>;
+} {
   const closedClaimants: Array<{ claimId: string; claimantId: string }> = [];
 
   const updatedClaims = claims.map((c) => {
