@@ -512,7 +512,7 @@ CREATE TRIGGER trg_guard_notification_updates
   FOR EACH ROW EXECUTE FUNCTION public.guard_notification_updates();
 
 -- -----------------------------------------------------------------------------
--- 6. Row-Level Security (RLS) Policies
+-- 6. Row-Level Security (RLS) Policies & Role Grants
 -- -----------------------------------------------------------------------------
 
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
@@ -523,6 +523,16 @@ ALTER TABLE public.item_private_proofs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.claims ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
+
+-- Grant base table privileges to `authenticated` so RLS policies govern row access
+-- (PostgREST checks SQL GRANTs before evaluating RLS policies)
+GRANT SELECT, INSERT, UPDATE ON public.profiles TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.items TO authenticated;
+GRANT SELECT, UPDATE ON public.item_internal_records TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.item_private_proofs TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.claims TO authenticated;
+GRANT SELECT ON public.audit_log TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.notifications TO authenticated;
 
 -- Restrict direct anon access to base tables (anon reads public_items view & public_item_events only)
 REVOKE ALL ON public.items FROM anon;
