@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  applyClaimRejection,
   canViewPrivateProof,
+  isAuthorizedBackendSession,
   isStaffRole,
   projectPublicItem,
   resolveCompetingClaimsOnReturn,
@@ -49,6 +51,15 @@ const adminActor: UserAccount = {
   id: "usr-admin-1",
   name: "Prof. Meenakshi Nair",
   email: "admin.found@rnsit.ac.in",
+  usnOrDept: "Campus Admin",
+  role: "admin",
+  verifiedEmail: true,
+};
+
+const supabaseAuthAdmin: UserAccount = {
+  id: "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+  name: "Prof. Meenakshi Nair",
+  email: "admin@rnsit.ac.in",
   usnOrDept: "Campus Admin",
   role: "admin",
   verifiedEmail: true,
@@ -139,23 +150,44 @@ describe("Phase 1 — Privacy & Public Projection Contracts", () => {
     expect(isStaffRole(custodianActor.role)).toBe(true);
     expect(isStaffRole(adminActor.role)).toBe(true);
 
-    const selfEscalate = validateRoleAssignment(studentActor, studentActor.id);
-    expect(selfEscalate.ok).toBe(false);
+    expect(validateRoleAssignment(studentActor, studentActor.id).ok).toBe(false);
+    expect(validateRoleAssignment(custodianActor, studentActor.id).ok).toBe(false);
+    expect(validateRoleAssignment(adminActor, adminActor.id).ok).toBe(false);
+    expect(validateRoleAssignment(adminActor, studentActor.id).ok).toBe(true);
+  });
 
-    const custodianAssign = validateRoleAssignment(
-      custodianActor,
-      studentActor.id
-    );
-    expect(custodianAssign.ok).toBe(false);
+  it("local demo users cannot be mistaken for authenticated Supabase backend users", () => {
+    expect(
+      isAuthorizedBackendSession({
+        isSupabaseEnabled: true,
+        isSupabaseAuthenticated: false,
+        actor: adminActor,
+      })
+    ).toBe(false);
 
-    const adminSelfModify = validateRoleAssignment(adminActor, adminActor.id);
-    expect(adminSelfModify.ok).toBe(false);
+    expect(
+      isAuthorizedBackendSession({
+        isSupabaseEnabled: true,
+        isSupabaseAuthenticated: true,
+        actor: adminActor, // local demo prefix `usr-`
+      })
+    ).toBe(false);
 
-    const adminAssignStudent = validateRoleAssignment(
-      adminActor,
-      studentActor.id
-    );
-    expect(adminAssignStudent.ok).toBe(true);
+    expect(
+      isAuthorizedBackendSession({
+        isSupabaseEnabled: true,
+        isSupabaseAuthenticated: true,
+        actor: { id: "guest-public", role: "student" },
+      })
+    ).toBe(false);
+
+    expect(
+      isAuthorizedBackendSession({
+        isSupabaseEnabled: true,
+        isSupabaseAuthenticated: true,
+        actor: supabaseAuthAdmin,
+      })
+    ).toBe(true);
   });
 });
 
@@ -168,6 +200,27 @@ describe("Phase 2 — Two-Step Handover Integrity", () => {
       allClaimsForItem: [baseClaim],
     });
     expect(res.ok).toBe(false);
+  });
+
+  it("a rejected claim does NOT close the item report and clears unreturned handover approval", () => {
+    const approvedClaim: Claim = {
+      ...baseClaim,
+      status: "Approved for Handover",
+      handoverPin: "654321",
+    };
+    const { updatedClaims, updatedItems } = applyClaimRejection({
+      claims: [approvedClaim],
+      items: [baseFoundItem],
+      claimId: approvedClaim.id,
+      reviewerName: custodianActor.name,
+      reviewNote: "Evidence did not match.",
+      nowIso: "2026-12-09T10:00:00Z",
+    });
+
+    expect(updatedClaims[0].status).toBe("Rejected");
+    expect(updatedClaims[0].handoverPin).toBeUndefined();
+    expect(updatedItems[0].status).toBe("Reported"); // remains open!
+    expect(updatedItems[0].handoverRecord).toBeUndefined();
   });
 
   it("allows only ONE active Approved for Handover claim per item", () => {
@@ -316,7 +369,7 @@ describe("Phase 2 — Two-Step Handover Integrity", () => {
   });
 });
 
-describe("Database Schema Security & Handover Guardrails (supabase/schema.sql)", () => {
+describe("Database Schema Security, Audit & Storage Guardrails (supabase/schema.sql)", () => {
   it("defines public_items view without sensitive or internal columns", () => {
     expect(schemaSql).toContain("CREATE OR REPLACE VIEW public.public_items AS");
     expect(schemaSql).toContain("CREATE TABLE IF NOT EXISTS public.item_internal_records");
@@ -331,11 +384,26 @@ describe("Database Schema Security & Handover Guardrails (supabase/schema.sql)",
 
   it("blocks direct status='Returned' updates outside confirm_physical_handover() via trigger", () => {
     expect(schemaSql).toContain("trg_enforce_handover_and_item_guards");
-    expect(schemaSql).toContain("current_setting('app.handover_rpc', true) IS DISTINCT FROM 'confirmed'");
+    expect(schemaSql).toContain(
+      "current_setting('app.handover_rpc', true) IS DISTINCT FROM 'confirmed'"
+    );
   });
 
-  it("removes direct client INSERT policy on audit_log and ties verified_email to email_confirmed_at", () => {
-    expect(schemaSql).toContain('DROP POLICY IF EXISTS "audit_insert_authenticated_actor" ON public.audit_log;');
+  it("removes direct client INSERT policy on audit_log, ties verified_email to email_confirmed_at, and routes mutations through audited RPCs", () => {
+    expect(schemaSql).toContain(
+      'DROP POLICY IF EXISTS "audit_insert_authenticated_actor" ON public.audit_log;'
+    );
     expect(schemaSql).toContain("NEW.email_confirmed_at IS NOT NULL");
+    expect(schemaSql).toContain("CREATE OR REPLACE FUNCTION public.update_item_report");
+    expect(schemaSql).toContain("CREATE OR REPLACE FUNCTION public.withdraw_item_report");
+    expect(schemaSql).toContain(
+      "CREATE OR REPLACE FUNCTION public.mark_claim_under_verification"
+    );
+  });
+
+  it("blocks Base64 data URIs in items.photo_url and configures item-photos Storage bucket", () => {
+    expect(schemaSql).toContain("photo_url !~* '^data:'");
+    expect(schemaSql).toContain("'item-photos'");
+    expect(schemaSql).toContain("3145728");
   });
 });
