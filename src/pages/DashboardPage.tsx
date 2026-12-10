@@ -29,6 +29,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useFound } from "@/context/FoundContext";
+import { isInstitutionalEmail } from "@/lib/handoverLogic";
 import type { ItemReport } from "@/types/found";
 
 export default function DashboardPage() {
@@ -94,7 +95,14 @@ export default function DashboardPage() {
 
   const handleLocalSignIn = (e: React.FormEvent) => {
     e.preventDefault();
+    setAuthError(null);
     if (!nameInput.trim() || !emailInput.trim()) return;
+    if (!isInstitutionalEmail(emailInput)) {
+      setAuthError(
+        "Please use an institutional @rnsit.ac.in email address."
+      );
+      return;
+    }
     registerOrSignIn(nameInput, emailInput, usnInput);
     setSignInOpen(false);
     setNameInput("");
@@ -109,6 +117,13 @@ export default function DashboardPage() {
 
     if (!emailInput.trim() || !passwordInput) {
       setAuthError("Please enter your email and password.");
+      return;
+    }
+
+    if (authMode === "signup" && !isInstitutionalEmail(emailInput)) {
+      setAuthError(
+        "Registration is restricted to institutional @rnsit.ac.in email addresses."
+      );
       return;
     }
 
@@ -142,7 +157,7 @@ export default function DashboardPage() {
           return;
         }
         setAuthNotice(
-          "Account created. If email confirmation is enabled on your Supabase project, confirm via inbox—otherwise you are now signed in."
+          "Account created. Confirm your @rnsit.ac.in email via your inbox if email confirmation is enabled—otherwise you are now signed in."
         );
         setPasswordInput("");
       }
@@ -224,11 +239,13 @@ export default function DashboardPage() {
                   {isSupabaseAuthenticated
                     ? syncStatus === "live"
                       ? "Supabase Auth · Live"
+                      : syncStatus === "connecting"
+                      ? "Supabase Auth · Connecting"
                       : "Supabase Auth · Degraded"
                     : "Supabase Connected · Sign In Required"}
                 </Badge>
               ) : (
-                <Badge variant="outline">Local Demo Mode</Badge>
+                <Badge variant="outline">Local Demo Mode (Sample Data)</Badge>
               )}
             </div>
             <h1 className="mt-2 font-editorial text-3xl font-semibold text-[#F3EDE0] sm:text-4xl">
@@ -627,11 +644,11 @@ export default function DashboardPage() {
               </div>
 
               <p className="mb-4 text-xs leading-relaxed text-[#B4BFB0]">
-                Sign in with your Supabase-backed{" "}
-                <code className="text-[#E78368]">@rnsit.ac.in</code> account to
-                sync reports, sealed claims, and handover PINs live across
-                devices. New signups default to{" "}
-                <span className="text-[#F3EDE0]">student</span> access.
+                Registration is restricted to institutional{" "}
+                <code className="text-[#E78368]">@rnsit.ac.in</code> email
+                addresses (enforced in both UI and PostgreSQL). New signups
+                default to <span className="text-[#F3EDE0]">student</span>{" "}
+                access.
               </p>
 
               {authError && (
@@ -742,11 +759,20 @@ export default function DashboardPage() {
           ) : (
             <>
               <p className="mb-4 text-xs leading-relaxed text-[#B4BFB0]">
-                Use your institutional{" "}
+                Use an institutional{" "}
                 <code className="text-[#E78368]">@rnsit.ac.in</code> email. Per
                 campus security policy, new local demo accounts default to
                 Student access without unverified email badges.
               </p>
+              {authError && (
+                <div
+                  role="alert"
+                  className="mb-4 flex items-start gap-2 rounded-xl border border-[#C94C3A]/45 bg-[#C94C3A]/15 px-3.5 py-2.5 text-xs text-[#F7C5BE]"
+                >
+                  <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                  <span>{authError}</span>
+                </div>
+              )}
               <form onSubmit={handleLocalSignIn} className="space-y-4">
                 <Input
                   required

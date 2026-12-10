@@ -94,13 +94,16 @@ const CAMPUS_GUIDELINES = [
 ];
 
 export default function LandingPage() {
-  const { items, claims } = useFound();
+  const { items, claims, isSupabaseEnabled } = useFound();
   const [qrTagName, setQrTagName] = useState("Laptop Sleeve · RNSIT");
   const [qrZone, setQrZone] = useState<string>("CSE Block");
 
   const stats = useMemo(() => {
     const activeFound = items.filter(
-      (i) => i.type === "found" && i.status !== "Returned" && i.status !== "Closed/Withdrawn"
+      (i) =>
+        i.type === "found" &&
+        i.status !== "Returned" &&
+        i.status !== "Closed/Withdrawn"
     ).length;
     const returned = items.filter((i) => i.status === "Returned").length;
     const activeClaims = claims.filter((c) => c.status !== "Rejected").length;
@@ -146,8 +149,8 @@ export default function LandingPage() {
             transition={{ duration: 0.65, delay: 0.7 }}
             className="mt-4 max-w-xl text-sm leading-relaxed text-[#C4CEC0] sm:mt-5 sm:text-base"
           >
-            One centralized, searchable system for RNSIT students, faculty,
-            and security desks—combining QR drop-point tags, rule-based match
+            One centralized, searchable system for RNSIT students, faculty, and
+            security desks—combining QR drop-point tags, rule-based match
             suggestions, private ownership claims, and audited handovers.
           </motion.p>
 
@@ -195,7 +198,7 @@ export default function LandingPage() {
                 <CountUp to={stats.activeClaims} />
               </p>
               <p className="font-mono-code text-[9px] uppercase tracking-wider text-[#9AA896] sm:text-[10px]">
-                Verified Claims
+                Visible Claims
               </p>
             </div>
             <div className="flex flex-col items-center">
@@ -207,6 +210,12 @@ export default function LandingPage() {
               </p>
             </div>
           </motion.div>
+
+          {!isSupabaseEnabled && (
+            <p className="mt-3 font-mono-code text-[10px] tracking-wider text-[#9AA896]/80">
+              Sample demo dataset active · Connect Supabase for live RNSIT counts
+            </p>
+          )}
         </div>
       </section>
 
@@ -277,7 +286,7 @@ export default function LandingPage() {
           ))}
         </div>
 
-        {/* Category Filter Jump Strip — horizontal swipe on mobile, centered wrap on desktop */}
+        {/* Category Filter Jump Strip */}
         <ScrollReveal delay={0.15} className="mt-10 sm:mt-14">
           <div className="no-scrollbar flex flex-nowrap items-center gap-2.5 overflow-x-auto pb-1 sm:flex-wrap sm:justify-center sm:overflow-visible">
             {ITEM_CATEGORIES.map((category) => (

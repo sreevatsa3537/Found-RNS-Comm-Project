@@ -21,12 +21,19 @@ import type {
 import { computePotentialMatches } from "@/lib/matching";
 import {
   applyClaimRejection,
+  deriveSyncStatus,
+  isInstitutionalEmail,
   resolveCompetingClaimsOnReturn,
   validateHandoverApproval,
   validatePhysicalHandover,
   validateRoleAssignment,
+  type DbSyncState,
+  type DerivedSyncStatus,
+  type RealtimeState,
 } from "@/lib/handoverLogic";
 import {
+  deletePublicItemPhoto,
+  extractStorageObjectPath,
   isDataUri,
   uploadPublicItemPhoto,
   validateItemPhotoFile,
@@ -55,7 +62,8 @@ import {
 export const DEMO_STORAGE_KEY = "found_rnsit_local_demo_v1";
 const LEGACY_STORAGE_KEY = "found_rnsit_state_v1";
 
-export type SyncStatus = "local" | "connecting" | "live" | "degraded";
+export type SyncStatus = DerivedSyncStatus;
+export type { RealtimeState };
 
 interface FoundState {
   users: UserAccount[];
@@ -428,6 +436,7 @@ interface FoundContextValue {
   auditLog: AuditEntry[];
   notifications: NotificationItem[];
   syncStatus: SyncStatus;
+  realtimeStatus: RealtimeState;
   syncError: string | null;
   isSupabaseEnabled: boolean;
   isSupabaseAuthenticated: boolean;
@@ -494,17 +503,29 @@ interface FoundContextValue {
 const FoundContext = createContext<FoundContextValue | null>(null);
 
 export function FoundProvider({ children }: { children: React.ReactNode }) {
-  // Phase 1 Privacy Separation:
-  // - When Supabase is configured: strictly in-memory state (NEVER persisted to localStorage).
-  // - When Supabase is NOT configured: explicit local demo mode persisted under DEMO_STORAGE_KEY.
   const [state, setState] = useState<FoundState>(() =>
     isSupabaseConfigured ? createEmptyRemoteState() : loadInitialDemoState()
   );
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>(
-    isSupabaseConfigured ? "connecting" : "local"
+
+  // Track database read health & Realtime WebSocket status separately (P1 audit fix)
+  const [dbSyncState, setDbSyncState] = useState<DbSyncState>(
+    isSupabaseConfigured ? "connecting" : "idle"
+  );
+  const [realtimeState, setRealtimeState] = useState<RealtimeState>(
+    isSupabaseConfigured ? "connecting" : "idle"
   );
   const [syncError, setSyncError] = useState<string | null>(null);
   const [authUserId, setAuthUserId] = useState<string | null>(null);
+
+  const syncStatus = useMemo(
+    () =>
+      deriveSyncStatus({
+        isSupabaseConfigured,
+        dbSyncState,
+        realtimeState,
+      }),
+    [dbSyncState, realtimeState]
+  );
 
   const privateProofCacheRef = useRef<Map<string, string>>(new Map());
   const internalRecordsCacheRef = useRef<Map<string, DbItemInternalRow>>(new Map());
@@ -524,7 +545,8 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       const sanitizedDemo: FoundState = {
         ...state,
         items: state.items.map((item) =>
-          item.photoUrl && (isDataUri(item.photoUrl) || item.photoUrl.startsWith("blob:"))
+          item.photoUrl &&
+          (isDataUri(item.photoUrl) || item.photoUrl.startsWith("blob:"))
             ? { ...item, photoUrl: undefined }
             : item
         ),
@@ -565,7 +587,6 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       const publicRows = (publicItemsRes.data ?? []) as DbPublicItemRow[];
 
       if (!activeAuthId) {
-        // Unauthenticated visitor: clear all sensitive in-memory caches & expose ONLY public items
         privateProofCacheRef.current.clear();
         internalRecordsCacheRef.current.clear();
         ownItemIdsRef.current.clear();
@@ -578,12 +599,12 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
           auditLog: [],
           notifications: [],
         });
-        setSyncStatus("live");
+        setDbSyncState("synced");
         setSyncError(null);
         return;
       }
 
-      // 2. Authenticated user: fetch RLS-scoped personal/staff datasets and check EVERY error
+      // 2. Authenticated user: fetch RLS-scoped personal/staff datasets and verify EVERY error
       const [
         ownItemsRes,
         proofsRes,
@@ -639,8 +660,7 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       ].filter((e): e is string => Boolean(e));
 
       if (queryErrors.length > 0) {
-        // Phase 5 Reliability: never report Live or silently wipe valid remote data on partial failure
-        setSyncStatus("degraded");
+        setDbSyncState("error");
         setSyncError(`Partial sync failure (${queryErrors.join("; ")})`);
         return;
       }
@@ -692,27 +712,29 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         notifications: remoteNotifs,
       });
 
-      setSyncStatus("live");
+      setDbSyncState("synced");
       setSyncError(null);
     } catch (err) {
       const msg =
         err instanceof Error
           ? err.message
           : "Unable to reach Supabase backend.";
-      setSyncStatus("degraded");
+      setDbSyncState("error");
       setSyncError(msg);
     }
   }, []);
 
-  // Hydrate & wire Supabase Auth + Realtime Subscriptions when configured
+  // Hydrate & wire Supabase Auth + Realtime Subscriptions + mobile tab catch-up
   useEffect(() => {
     const client = supabase;
     if (!client) {
-      setSyncStatus("local");
+      setDbSyncState("idle");
+      setRealtimeState("idle");
       return;
     }
 
     let isMounted = true;
+    setRealtimeState("connecting");
     void refreshFromSupabase();
 
     const {
@@ -751,11 +773,13 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       void refreshFromSupabase();
     });
 
+    // Subscribe to zero-PII `public_item_events` so ALL sessions (including
+    // unrelated students & unauthenticated visitors) receive live cross-device updates
     const channel = client
       .channel("found-rnsit-realtime")
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "items" },
+        { event: "INSERT", schema: "public", table: "public_item_events" },
         () => {
           if (!isMounted) return;
           void refreshFromSupabase();
@@ -807,14 +831,31 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       )
       .subscribe((status) => {
         if (!isMounted) return;
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          setSyncStatus("degraded");
-          setSyncError("Realtime channel disconnected — click sync to refresh.");
+        if (status === "SUBSCRIBED") {
+          setRealtimeState("subscribed");
+        } else if (
+          status === "CHANNEL_ERROR" ||
+          status === "TIMED_OUT" ||
+          status === "CLOSED"
+        ) {
+          setRealtimeState("disconnected");
+          setSyncError(
+            "Realtime channel disconnected — database reads still work; click sync to refresh."
+          );
         }
       });
 
+    // Controlled catch-up refresh when a mobile browser tab wakes from sleep
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible" && isMounted) {
+        void refreshFromSupabase();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+
     return () => {
       isMounted = false;
+      document.removeEventListener("visibilitychange", handleVisibility);
       authSub.unsubscribe();
       void client.removeChannel(channel);
     };
@@ -882,8 +923,17 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
     if (!client) {
       return { ok: false, error: "Supabase is not configured in .env." };
     }
+    const cleanEmail = email.trim().toLowerCase();
+    if (!isInstitutionalEmail(cleanEmail)) {
+      return {
+        ok: false,
+        error:
+          "Registration is restricted to institutional @rnsit.ac.in email addresses.",
+      };
+    }
+
     const { error } = await client.auth.signUp({
-      email: email.trim().toLowerCase(),
+      email: cleanEmail,
       password,
       options: {
         data: {
@@ -964,7 +1014,7 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  // Phase 4 & Phase 5: Validated Supabase Storage upload + awaited server RPC (no false-success optimism)
+  // Phase 4 & P1 Upload Cleanup: Validated upload + automatic Storage rollback if RPC fails
   const createReport = async (
     input: CreateReportInput
   ): Promise<{ ok: boolean; item?: ItemReport; error?: string }> => {
@@ -973,6 +1023,7 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
     const now = new Date().toISOString();
 
     let uploadedPhotoUrl: string | undefined;
+    let uploadedObjectPath: string | null = null;
 
     if (input.photoFile) {
       const validation = validateItemPhotoFile(input.photoFile);
@@ -987,7 +1038,7 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         return {
           ok: false,
           error:
-            "Please sign in with your RNSIT account on the Dashboard before filing a report.",
+            "Please sign in with your @rnsit.ac.in account on the Dashboard before filing a report.",
         };
       }
 
@@ -1001,6 +1052,7 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
           return { ok: false, error: uploadRes.error };
         }
         uploadedPhotoUrl = uploadRes.publicUrl;
+        uploadedObjectPath = uploadRes.objectPath;
       }
 
       const draftForMatching: ItemReport = {
@@ -1047,17 +1099,16 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         p_status: resolvedStatus,
       });
 
-      if (error) {
-        setSyncError(error.message);
-        return { ok: false, error: `Could not save report: ${error.message}` };
-      }
-
       const payload = data as { ok?: boolean; error?: string } | null;
-      if (payload && payload.ok === false) {
-        return {
-          ok: false,
-          error: payload.error ?? "Server rejected the report.",
-        };
+      if (error || (payload && payload.ok === false)) {
+        // Roll back the uploaded Storage file so no orphaned public photo remains
+        if (uploadedObjectPath) {
+          await deletePublicItemPhoto(uploadedObjectPath);
+        }
+        const message =
+          error?.message ?? payload?.error ?? "Server rejected the report.";
+        setSyncError(message);
+        return { ok: false, error: `Could not save report: ${message}` };
       }
 
       await refreshFromSupabase();
@@ -1067,7 +1118,7 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
-    // Explicit local demo mode (use temporary session Object URL instead of Base64 in localStorage)
+    // Explicit local demo mode
     if (input.photoFile) {
       uploadedPhotoUrl = URL.createObjectURL(input.photoFile);
     }
@@ -1143,7 +1194,6 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
     return { ok: true, item: itemWithMatchStatus };
   };
 
-  // Phase 3 & 5: Audited RPC update with awaited error reporting
   const updateReport = async (
     itemId: string,
     patch: Partial<
@@ -1191,6 +1241,7 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
     return { ok: true };
   };
 
+  // P1 Cleanup: When withdrawing a report, remove its public photo from Storage too
   const withdrawReport = async (
     itemId: string
   ): Promise<{ ok: boolean; error?: string }> => {
@@ -1206,10 +1257,23 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         setSyncError(error.message);
         return { ok: false, error: error.message };
       }
-      const payload = data as { ok?: boolean; error?: string } | null;
+      const payload = data as {
+        ok?: boolean;
+        removed_photo_url?: string | null;
+        error?: string;
+      } | null;
       if (payload && payload.ok === false) {
-        return { ok: false, error: payload.error ?? "Unable to withdraw report." };
+        return {
+          ok: false,
+          error: payload.error ?? "Unable to withdraw report.",
+        };
       }
+
+      const objectPath = extractStorageObjectPath(payload?.removed_photo_url);
+      if (objectPath) {
+        await deletePublicItemPhoto(objectPath);
+      }
+
       await refreshFromSupabase();
       return { ok: true };
     }
@@ -1219,7 +1283,12 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       items: prev.items.map((item) =>
         item.id === itemId
-          ? { ...item, status: "Closed/Withdrawn", updatedAt: now }
+          ? {
+              ...item,
+              status: "Closed/Withdrawn",
+              photoUrl: undefined,
+              updatedAt: now,
+            }
           : item
       ),
       auditLog: appendAudit(
@@ -1242,7 +1311,7 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
       if (!authUserId) {
         return {
           ok: false,
-          error: "Please sign in with your RNSIT account to flag a listing.",
+          error: "Please sign in with your @rnsit.ac.in account to flag a listing.",
         };
       }
       const { data, error } = await client.rpc("flag_item_report", {
@@ -1334,7 +1403,6 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
     return { ok: true };
   };
 
-  // Phase 5: Awaited claim submission RPC (never shows success on backend failure)
   const submitClaim = async (
     itemId: string,
     privateEvidence: string,
@@ -1349,7 +1417,7 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         return {
           ok: false,
           error:
-            "Please sign in with your RNSIT account on the Dashboard to submit a sealed ownership claim.",
+            "Please sign in with your @rnsit.ac.in account on the Dashboard to submit a sealed ownership claim.",
         };
       }
       const { data, error } = await client.rpc("submit_ownership_claim", {
@@ -1362,7 +1430,11 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         setSyncError(error.message);
         return { ok: false, error: `Could not submit claim: ${error.message}` };
       }
-      const payload = data as { ok?: boolean; claim_id?: string; error?: string } | null;
+      const payload = data as {
+        ok?: boolean;
+        claim_id?: string;
+        error?: string;
+      } | null;
       if (!payload?.ok) {
         return {
           ok: false,
@@ -1426,7 +1498,6 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
     return { ok: true, claim: newClaim };
   };
 
-  // Phase 3: Audited RPC for moving claim to Under Verification
   const markClaimUnderVerification = async (claimId: string) => {
     if (currentUser.role !== "admin" && currentUser.role !== "custodian") {
       return {
@@ -1480,7 +1551,6 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
     return { ok: true };
   };
 
-  // Phase 2 Handover Integrity: Server-authoritative PIN generation; awaits RPC completion
   const approveClaimForHandover = async (
     claimId: string,
     handoverDesk: string,
@@ -1659,7 +1729,6 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
     return { ok: true };
   };
 
-  // Phase 2 Handover Integrity: Server-authoritative PIN check; no optimistic Returned state
   const confirmPhysicalHandover = async (
     claimId: string,
     enteredPin: string
@@ -1873,6 +1942,7 @@ export function FoundProvider({ children }: { children: React.ReactNode }) {
         auditLog: state.auditLog,
         notifications: state.notifications,
         syncStatus,
+        realtimeStatus: realtimeState,
         syncError,
         isSupabaseEnabled: isSupabaseConfigured,
         isSupabaseAuthenticated: Boolean(authUserId),

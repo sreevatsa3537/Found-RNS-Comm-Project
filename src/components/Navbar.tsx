@@ -12,7 +12,11 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useFound, type SyncStatus } from "@/context/FoundContext";
+import {
+  useFound,
+  type RealtimeState,
+  type SyncStatus,
+} from "@/context/FoundContext";
 import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
@@ -22,39 +26,51 @@ const NAV_LINKS = [
   { to: "/admin", label: "Custodian Desk" },
 ];
 
-function getSyncMeta(status: SyncStatus, syncError: string | null) {
+function getSyncMeta(
+  status: SyncStatus,
+  realtimeStatus: RealtimeState,
+  syncError: string | null
+) {
   switch (status) {
     case "live":
       return {
         label: "Live",
-        detail: "Supabase Realtime active",
+        detail: "Database synced · Realtime subscribed",
         dotClass: "bg-[#8CB89C]",
         pillClass: "border-[#8CB89C]/30 bg-[#8CB89C]/10 text-[#D8E2D5]",
-        title: "Connected to Supabase Realtime — click to refresh",
+        title:
+          "Connected to Supabase (database synced & Realtime subscribed) — click to refresh",
       };
     case "connecting":
       return {
         label: "Connecting",
-        detail: "Connecting to Supabase",
+        detail:
+          realtimeStatus === "connecting"
+            ? "Connecting Realtime channel…"
+            : "Connecting to Supabase…",
         dotClass: "bg-[#E78368] animate-pulse",
         pillClass: "border-[#E78368]/30 bg-[#E78368]/10 text-[#F5C3B4]",
-        title: "Connecting to Supabase Realtime…",
+        title: "Waiting for database sync & Realtime subscription confirmation…",
       };
     case "degraded":
       return {
         label: "Degraded",
-        detail: syncError || "Sync error — click to retry",
+        detail:
+          realtimeStatus === "disconnected"
+            ? "Realtime disconnected — click to refresh"
+            : syncError || "Sync error — click to retry",
         dotClass: "bg-[#E78368]",
         pillClass: "border-[#E78368]/35 bg-[#E78368]/12 text-[#F5C3B4]",
         title: `${syncError || "Supabase sync degraded"} — click to retry.`,
       };
     default:
       return {
-        label: "Local",
-        detail: "Local demo mode (browser storage)",
+        label: "Local Demo",
+        detail: "Sample demo data (browser storage)",
         dotClass: "bg-[#9AA896]/70",
         pillClass: "border-[#F3EDE0]/14 bg-[#0E1D18]/80 text-[#9AA896]",
-        title: "Running in explicit local demo mode (configure VITE_SUPABASE_URL for live backend)",
+        title:
+          "Running in explicit local demo mode with sample data (configure VITE_SUPABASE_URL for live backend)",
       };
   }
 }
@@ -67,6 +83,7 @@ export function Navbar() {
     switchDemoUser,
     notifications,
     syncStatus,
+    realtimeStatus,
     syncError,
     isSupabaseEnabled,
     isSupabaseAuthenticated,
@@ -79,7 +96,7 @@ export function Navbar() {
     (n) => n.userId === currentUser.id && !n.read
   ).length;
 
-  const syncMeta = getSyncMeta(syncStatus, syncError);
+  const syncMeta = getSyncMeta(syncStatus, realtimeStatus, syncError);
 
   const handleSyncClick = async () => {
     if (!isSupabaseEnabled || refreshing) return;
@@ -108,7 +125,7 @@ export function Navbar() {
             </span>
           </Link>
 
-          {/* Subtle Live/Connecting/Degraded/Local Sync Pill */}
+          {/* Honest Live/Connecting/Degraded/Local Demo Sync Pill */}
           {isSupabaseEnabled ? (
             <button
               type="button"

@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  extractStorageObjectPath,
   isDataUri,
   MAX_PHOTO_BYTES,
   validateItemPhotoFile,
 } from "@/lib/storage";
 
-describe("Phase 4 — Photo Upload Validation & Base64 Guard", () => {
+describe("Phase 4 — Photo Upload Validation, Cleanup Path Extraction & Base64 Guard", () => {
   it("accepts valid JPEG, PNG, and WebP photos within 3 MB", () => {
     expect(
       validateItemPhotoFile({
@@ -74,5 +75,17 @@ describe("Phase 4 — Photo Upload Validation & Base64 Guard", () => {
       )
     ).toBe(false);
     expect(isDataUri(undefined)).toBe(false);
+  });
+
+  it("extracts bucket-relative object path from Supabase Storage public URLs for cleanup", () => {
+    expect(
+      extractStorageObjectPath(
+        "https://abc.supabase.co/storage/v1/object/public/item-photos/uid-123/FND-2041-1733800000.jpg?t=1"
+      )
+    ).toBe("uid-123/FND-2041-1733800000.jpg");
+
+    expect(extractStorageObjectPath("https://example.com/other.jpg")).toBeNull();
+    expect(extractStorageObjectPath("data:image/png;base64,abc")).toBeNull();
+    expect(extractStorageObjectPath(null)).toBeNull();
   });
 });

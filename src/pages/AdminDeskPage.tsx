@@ -175,6 +175,7 @@ export default function AdminDeskPage() {
           <div>
             <p className="font-mono-code text-xs uppercase tracking-[0.22em] text-[#E78368]">
               Operational Control · {currentUser.role.toUpperCase()}
+              {!isSupabaseEnabled ? " · SAMPLE DEMO MODE" : ""}
             </p>
             <h1 className="mt-1 font-editorial text-3xl font-semibold text-[#F3EDE0] sm:text-5xl">
               Custodian &amp; Administration Desk
@@ -186,7 +187,8 @@ export default function AdminDeskPage() {
             </p>
           </div>
           <Badge variant="cream" className="self-start">
-            Found Recovery Rate: {analytics.recoveryRate}%
+            {isSupabaseEnabled ? "Found Recovery Rate" : "Demo Recovery Rate"}:{" "}
+            {analytics.recoveryRate}%
           </Badge>
         </div>
 
@@ -533,6 +535,14 @@ export default function AdminDeskPage() {
 
           {/* 3. RECOVERY ANALYTICS */}
           <TabsContent value="analytics">
+            {!isSupabaseEnabled && (
+              <div className="mb-5 rounded-xl border border-[#E78368]/30 bg-[#0E1D18] px-4 py-3 text-xs leading-relaxed text-[#F5C3B4]">
+                <strong>Sample Demo Dataset:</strong> Figures below reflect
+                local demonstration records only, not measured RNSIT campus
+                statistics. Connect Supabase to track live campus metrics.
+              </div>
+            )}
+
             <div className="grid gap-5 sm:gap-6 lg:grid-cols-12">
               <div className="space-y-5 rounded-2xl border border-[#F3EDE0]/14 bg-[#1A3028]/90 p-5 sm:p-6 lg:col-span-6">
                 <div className="flex items-center gap-2">

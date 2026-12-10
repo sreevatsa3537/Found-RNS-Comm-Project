@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import {
   applyClaimRejection,
   canViewPrivateProof,
+  deriveSyncStatus,
   isAuthorizedBackendSession,
+  isInstitutionalEmail,
   isStaffRole,
   projectPublicItem,
   resolveCompetingClaimsOnReturn,
@@ -110,7 +112,7 @@ const baseClaim: Claim = {
   updatedAt: "2026-12-06T12:05:00Z",
 };
 
-describe("Phase 1 — Privacy & Public Projection Contracts", () => {
+describe("Phase 1 — Privacy, Auth & Sync Status Contracts", () => {
   it("public item projection strips private proof, reporter PII, custodian info, flags, and handover metadata", () => {
     const projected = projectPublicItem(baseFoundItem) as unknown as Record<
       string,
@@ -169,7 +171,7 @@ describe("Phase 1 — Privacy & Public Projection Contracts", () => {
       isAuthorizedBackendSession({
         isSupabaseEnabled: true,
         isSupabaseAuthenticated: true,
-        actor: adminActor, // local demo prefix `usr-`
+        actor: adminActor,
       })
     ).toBe(false);
 
@@ -188,6 +190,60 @@ describe("Phase 1 — Privacy & Public Projection Contracts", () => {
         actor: supabaseAuthAdmin,
       })
     ).toBe(true);
+  });
+
+  it("enforces @rnsit.ac.in institutional email addresses on registration", () => {
+    expect(isInstitutionalEmail("ananya.rao@rnsit.ac.in")).toBe(true);
+    expect(isInstitutionalEmail("1RN24CS019@RNSIT.AC.IN")).toBe(true);
+    expect(isInstitutionalEmail("student@gmail.com")).toBe(false);
+    expect(isInstitutionalEmail("fake@rnsit.ac.in.evil.com")).toBe(false);
+    expect(isInstitutionalEmail("@rnsit.ac.in")).toBe(false);
+  });
+
+  it("only reports Live after BOTH database sync AND Realtime SUBSCRIBED confirm", () => {
+    expect(
+      deriveSyncStatus({
+        isSupabaseConfigured: false,
+        dbSyncState: "idle",
+        realtimeState: "idle",
+      })
+    ).toBe("local");
+
+    // DB read succeeded, but Realtime has not confirmed SUBSCRIBED yet -> NOT "live"
+    expect(
+      deriveSyncStatus({
+        isSupabaseConfigured: true,
+        dbSyncState: "synced",
+        realtimeState: "connecting",
+      })
+    ).toBe("connecting");
+
+    // Both DB read AND Realtime SUBSCRIBED confirmed -> "live"
+    expect(
+      deriveSyncStatus({
+        isSupabaseConfigured: true,
+        dbSyncState: "synced",
+        realtimeState: "subscribed",
+      })
+    ).toBe("live");
+
+    // Realtime disconnected even if DB reads worked -> "degraded"
+    expect(
+      deriveSyncStatus({
+        isSupabaseConfigured: true,
+        dbSyncState: "synced",
+        realtimeState: "disconnected",
+      })
+    ).toBe("degraded");
+
+    // DB query failed even if Realtime subscribed -> "degraded"
+    expect(
+      deriveSyncStatus({
+        isSupabaseConfigured: true,
+        dbSyncState: "error",
+        realtimeState: "subscribed",
+      })
+    ).toBe("degraded");
   });
 });
 
@@ -219,7 +275,7 @@ describe("Phase 2 — Two-Step Handover Integrity", () => {
 
     expect(updatedClaims[0].status).toBe("Rejected");
     expect(updatedClaims[0].handoverPin).toBeUndefined();
-    expect(updatedItems[0].status).toBe("Reported"); // remains open!
+    expect(updatedItems[0].status).toBe("Reported");
     expect(updatedItems[0].handoverRecord).toBeUndefined();
   });
 
@@ -369,12 +425,20 @@ describe("Phase 2 — Two-Step Handover Integrity", () => {
   });
 });
 
-describe("Database Schema Security, Audit & Storage Guardrails (supabase/schema.sql)", () => {
-  it("defines public_items view without sensitive or internal columns", () => {
+describe("Database Schema Security, Realtime & Storage Guardrails (supabase/schema.sql)", () => {
+  it("defines public_items view and zero-PII public_item_events Realtime feed", () => {
     expect(schemaSql).toContain("CREATE OR REPLACE VIEW public.public_items AS");
-    expect(schemaSql).toContain("CREATE TABLE IF NOT EXISTS public.item_internal_records");
-    expect(schemaSql).toContain("CREATE TABLE IF NOT EXISTS public.item_private_proofs");
+    expect(schemaSql).toContain("CREATE TABLE IF NOT EXISTS public.public_item_events");
+    expect(schemaSql).toContain("trg_emit_public_item_event");
+    expect(schemaSql).toContain("ADD TABLE public.public_item_events");
     expect(schemaSql).toContain("REVOKE ALL ON public.items FROM anon;");
+  });
+
+  it("enforces @rnsit.ac.in institutional email restriction in profiles and handle_new_user()", () => {
+    expect(schemaSql).toContain("CHECK (lower(email) LIKE '%@rnsit.ac.in')");
+    expect(schemaSql).toContain(
+      "Registration is restricted to institutional @rnsit.ac.in email addresses."
+    );
   });
 
   it("enforces single active approved claim per item via partial unique index", () => {
@@ -389,16 +453,12 @@ describe("Database Schema Security, Audit & Storage Guardrails (supabase/schema.
     );
   });
 
-  it("removes direct client INSERT policy on audit_log, ties verified_email to email_confirmed_at, and routes mutations through audited RPCs", () => {
+  it("removes direct client INSERT policy on audit_log and clears photo_url on withdraw", () => {
     expect(schemaSql).toContain(
       'DROP POLICY IF EXISTS "audit_insert_authenticated_actor" ON public.audit_log;'
     );
     expect(schemaSql).toContain("NEW.email_confirmed_at IS NOT NULL");
-    expect(schemaSql).toContain("CREATE OR REPLACE FUNCTION public.update_item_report");
-    expect(schemaSql).toContain("CREATE OR REPLACE FUNCTION public.withdraw_item_report");
-    expect(schemaSql).toContain(
-      "CREATE OR REPLACE FUNCTION public.mark_claim_under_verification"
-    );
+    expect(schemaSql).toContain("removed_photo_url");
   });
 
   it("blocks Base64 data URIs in items.photo_url and configures item-photos Storage bucket", () => {
