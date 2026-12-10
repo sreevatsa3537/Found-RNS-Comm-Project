@@ -65,12 +65,11 @@ function getSyncMeta(
       };
     default:
       return {
-        label: "Local Demo",
+        label: "Local",
         detail: "Sample demo data (browser storage)",
         dotClass: "bg-[#9AA896]/70",
         pillClass: "border-[#F3EDE0]/14 bg-[#0E1D18]/80 text-[#9AA896]",
-        title:
-          "Running in explicit local demo mode with sample data (configure VITE_SUPABASE_URL for live backend)",
+        title: "Running in local demo mode",
       };
   }
 }
@@ -110,7 +109,7 @@ export function Navbar() {
 
   return (
     <header className="no-print safe-top sticky top-0 z-40 border-b border-[#F3EDE0]/12 bg-[#142620]/94 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-3.5">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6 sm:py-3.5">
         <div className="flex items-center gap-2.5 shrink-0">
           <Link
             to="/"
@@ -120,46 +119,39 @@ export function Navbar() {
             <span className="font-script text-3xl leading-none text-[#E78368]">
               Found
             </span>
-            <span className="font-mono-code text-[10px] uppercase tracking-[0.2em] text-[#9AA896] sm:tracking-[0.22em]">
+            <span className="whitespace-nowrap font-mono-code text-[10px] uppercase tracking-[0.2em] text-[#9AA896] sm:tracking-[0.22em]">
               RNSIT · BLR
             </span>
           </Link>
 
-          {/* Honest Live/Connecting/Degraded/Local Demo Sync Pill */}
-          {isSupabaseEnabled ? (
+          {/* Show live sync pill only when Supabase backend is active */}
+          {isSupabaseEnabled && (
             <button
               type="button"
               onClick={handleSyncClick}
               title={syncMeta.title}
               aria-label={`Sync status: ${syncMeta.label}. Click to refresh.`}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono-code text-[10px] tracking-wide transition-colors hover:border-[#E78368]/50 cursor-pointer",
+                "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 font-mono-code text-[10px] tracking-wide transition-colors hover:border-[#E78368]/50 cursor-pointer",
                 syncMeta.pillClass
               )}
             >
               {refreshing ? (
                 <RefreshCw className="size-2.5 animate-spin text-[#E78368]" />
               ) : (
-                <span className={cn("size-1.5 rounded-full", syncMeta.dotClass)} />
+                <span
+                  className={cn("size-1.5 rounded-full", syncMeta.dotClass)}
+                />
               )}
               <span>{syncMeta.label}</span>
             </button>
-          ) : (
-            <span
-              title={syncMeta.title}
-              aria-label={`Sync status: ${syncMeta.label}`}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono-code text-[10px] tracking-wide",
-                syncMeta.pillClass
-              )}
-            >
-              <span className={cn("size-1.5 rounded-full", syncMeta.dotClass)} />
-              <span>{syncMeta.label}</span>
-            </span>
           )}
         </div>
 
-        <nav className="hidden items-center gap-6 md:flex" aria-label="Primary">
+        <nav
+          className="hidden items-center gap-5 lg:gap-7 md:flex"
+          aria-label="Primary"
+        >
           {NAV_LINKS.map((link) => {
             const active = pathname === link.to;
             return (
@@ -167,7 +159,7 @@ export function Navbar() {
                 key={link.to}
                 to={link.to}
                 className={cn(
-                  "text-sm font-medium transition-colors",
+                  "whitespace-nowrap text-sm font-medium transition-colors",
                   active
                     ? "text-[#E78368]"
                     : "text-[#D9D1C0] hover:text-[#F3EDE0]"
@@ -179,39 +171,41 @@ export function Navbar() {
           })}
         </nav>
 
-        <div className="hidden items-center gap-3 md:flex">
+        <div className="hidden items-center gap-2.5 shrink-0 md:flex">
           {isSupabaseEnabled ? (
             isSupabaseAuthenticated ? (
               <Link
                 to="/dashboard"
-                className="flex items-center gap-1.5 rounded-lg border border-[#8CB89C]/25 bg-[#0E1D18] px-2.5 py-1.5 font-mono-code text-[11px] text-[#F3EDE0] transition-colors hover:border-[#E78368]/50"
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#8CB89C]/25 bg-[#0E1D18] px-2.5 py-1.5 font-mono-code text-[11px] text-[#F3EDE0] transition-colors hover:border-[#E78368]/50"
                 title={`Signed in via Supabase as ${currentUser.email}`}
               >
                 {currentUser.role === "admin" ||
                 currentUser.role === "custodian" ? (
-                  <Shield className="size-3.5 text-[#E78368]" />
+                  <Shield className="size-3.5 shrink-0 text-[#E78368]" />
                 ) : (
-                  <UserCheck className="size-3.5 text-[#8CB89C]" />
+                  <UserCheck className="size-3.5 shrink-0 text-[#8CB89C]" />
                 )}
-                <span className="max-w-[140px] truncate">{currentUser.name}</span>
+                <span className="max-w-[130px] truncate">
+                  {currentUser.name}
+                </span>
                 <span className="text-[#9AA896]">({currentUser.role})</span>
               </Link>
             ) : (
               <Link
                 to="/dashboard"
-                className="flex items-center gap-1.5 rounded-lg border border-[#F3EDE0]/18 bg-[#0E1D18] px-3 py-1.5 font-mono-code text-[11px] text-[#F3EDE0] transition-colors hover:border-[#E78368]/50"
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#F3EDE0]/18 bg-[#0E1D18] px-3 py-1.5 font-mono-code text-[11px] text-[#F3EDE0] transition-colors hover:border-[#E78368]/50"
               >
                 <LogIn className="size-3.5 text-[#E78368]" />
                 Sign In
               </Link>
             )
           ) : (
-            <div className="flex items-center gap-1.5 rounded-lg border border-[#F3EDE0]/16 bg-[#0E1D18] px-2.5 py-1.5">
+            <div className="flex items-center gap-1.5 rounded-lg border border-[#F3EDE0]/16 bg-[#0E1D18] pl-2.5">
               {currentUser.role === "admin" ||
               currentUser.role === "custodian" ? (
-                <Shield className="size-3.5 text-[#E78368]" />
+                <Shield className="size-3.5 shrink-0 text-[#E78368]" />
               ) : (
-                <UserCheck className="size-3.5 text-[#9AA896]" />
+                <UserCheck className="size-3.5 shrink-0 text-[#9AA896]" />
               )}
               <label htmlFor="role-switcher" className="sr-only">
                 Active local demo role
@@ -220,7 +214,7 @@ export function Navbar() {
                 id="role-switcher"
                 value={currentUser.id}
                 onChange={(e) => switchDemoUser(e.target.value)}
-                className="bg-transparent font-mono-code text-[11px] text-[#F3EDE0] focus:outline-none cursor-pointer"
+                className="max-w-[200px] truncate bg-transparent py-1.5 font-mono-code text-[11px] text-[#F3EDE0] focus:outline-none cursor-pointer"
               >
                 {users.map((u) => (
                   <option
@@ -228,7 +222,7 @@ export function Navbar() {
                     value={u.id}
                     className="bg-[#142620] text-[#F3EDE0]"
                   >
-                    Demo: {u.name} ({u.role})
+                    {u.name} ({u.role})
                   </option>
                 ))}
               </select>
@@ -248,7 +242,7 @@ export function Navbar() {
             )}
           </Link>
 
-          <Link to="/report">
+          <Link to="/report" className="shrink-0">
             <Button size="sm">
               Report Item
               <ArrowUpRight className="size-3.5" />
@@ -311,22 +305,25 @@ export function Navbar() {
                 </Link>
               ))}
 
-              {/* Mobile Sync Status Strip */}
-              <div className="mt-2 flex items-center justify-between rounded-xl border border-[#F3EDE0]/10 bg-[#142620]/70 px-3 py-2.5 text-xs">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    className={cn("size-2 shrink-0 rounded-full", syncMeta.dotClass)}
-                  />
-                  <div className="min-w-0">
-                    <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#F3EDE0]">
-                      Sync: {syncMeta.label}
-                    </p>
-                    <p className="truncate text-[11px] text-[#9AA896]">
-                      {syncMeta.detail}
-                    </p>
+              {/* Mobile Sync Status Strip (Supabase mode only) */}
+              {isSupabaseEnabled && (
+                <div className="mt-2 flex items-center justify-between rounded-xl border border-[#F3EDE0]/10 bg-[#142620]/70 px-3 py-2.5 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={cn(
+                        "size-2 shrink-0 rounded-full",
+                        syncMeta.dotClass
+                      )}
+                    />
+                    <div className="min-w-0">
+                      <p className="font-mono-code text-[10px] uppercase tracking-wider text-[#F3EDE0]">
+                        Sync: {syncMeta.label}
+                      </p>
+                      <p className="truncate text-[11px] text-[#9AA896]">
+                        {syncMeta.detail}
+                      </p>
+                    </div>
                   </div>
-                </div>
-                {isSupabaseEnabled && (
                   <button
                     type="button"
                     onClick={handleSyncClick}
@@ -334,8 +331,8 @@ export function Navbar() {
                   >
                     {refreshing ? "Syncing…" : "Refresh"}
                   </button>
-                )}
-              </div>
+                </div>
+              )}
 
               <div className="mt-2 border-t border-[#F3EDE0]/10 pt-3">
                 {isSupabaseEnabled ? (
@@ -369,7 +366,7 @@ export function Navbar() {
                       ) : (
                         <UserCheck className="size-3 text-[#9AA896]" />
                       )}
-                      Switch Local Demo Account
+                      Switch Active Campus Account
                     </p>
                     <select
                       aria-label="Switch local demo account"
@@ -382,7 +379,7 @@ export function Navbar() {
                     >
                       {users.map((u) => (
                         <option key={u.id} value={u.id}>
-                          Demo: {u.name} ({u.role})
+                          {u.name} ({u.role})
                         </option>
                       ))}
                     </select>

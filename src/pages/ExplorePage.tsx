@@ -426,34 +426,35 @@ export default function ExplorePage() {
                     ) : (
                       <Link
                         to={`/item/${item.id}`}
-                        className="inline-flex min-h-[40px] items-center gap-1 font-mono-code text-[11px] text-[#D9D1C0] hover:text-[#E78368]"
+                        className="inline-flex min-h-[40px] items-center gap-1 font-mono-code text-[11px] text-[#D9D1C0] transition-colors hover:text-[#E78368]"
                       >
                         Open Passport
-                        <ArrowUpRight className="size-3.5" />
                       </Link>
                     )}
 
-                    <Link
-                      to={`/item/${item.id}`}
-                      className="flex size-10 items-center justify-center rounded-lg border border-[#F3EDE0]/14 text-[#D9D1C0] hover:border-[#E78368]/50 hover:text-[#E78368] sm:size-9"
-                      aria-label={`Open item passport for ${item.id}`}
-                      title="Open Item Passport"
-                    >
-                      <ArrowUpRight className="size-4 sm:size-3.5" />
-                    </Link>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Link
+                        to={`/item/${item.id}`}
+                        className="flex size-10 items-center justify-center rounded-lg border border-[#F3EDE0]/14 text-[#D9D1C0] transition-colors hover:border-[#E78368]/50 hover:text-[#E78368] sm:size-9"
+                        aria-label={`Open item passport for ${item.id}`}
+                        title="Open Item Passport"
+                      >
+                        <ArrowUpRight className="size-4 sm:size-3.5" />
+                      </Link>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFlagItem(item);
-                        setFlagError(null);
-                      }}
-                      className="flex size-10 items-center justify-center rounded-lg border border-[#F3EDE0]/14 text-[#9AA896] hover:border-[#E78368]/50 hover:text-[#E78368] cursor-pointer sm:size-9"
-                      aria-label={`Flag ${item.id} as suspicious`}
-                      title="Flag suspicious report"
-                    >
-                      <Flag className="size-4 sm:size-3.5" />
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFlagItem(item);
+                          setFlagError(null);
+                        }}
+                        className="flex size-10 items-center justify-center rounded-lg border border-[#F3EDE0]/14 text-[#9AA896] transition-colors hover:border-[#E78368]/50 hover:text-[#E78368] cursor-pointer sm:size-9"
+                        aria-label={`Flag ${item.id} as suspicious`}
+                        title="Flag suspicious report"
+                      >
+                        <Flag className="size-4 sm:size-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </SpotlightCard>
               );
