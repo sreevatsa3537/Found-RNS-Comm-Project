@@ -69,14 +69,14 @@ export function AccordionTrigger({
       aria-expanded={isOpen}
       onClick={() => ctx.toggle(value)}
       className={cn(
-        "flex w-full items-center justify-between gap-4 py-4 text-left font-editorial text-xl font-medium text-[#F3EDE0] transition-colors hover:text-[#E78368] cursor-pointer sm:text-2xl",
+        "flex w-full items-start justify-between gap-4 py-4 text-left font-editorial text-xl font-medium leading-snug text-[#F3EDE0] transition-colors hover:text-[#E78368] cursor-pointer sm:text-2xl",
         className
       )}
     >
-      <span>{children}</span>
+      <span className="min-w-0 flex-1 pr-2">{children}</span>
       <ChevronDown
         className={cn(
-          "size-4 shrink-0 text-[#E78368] transition-transform duration-300",
+          "mt-1 size-4 shrink-0 text-[#E78368] transition-transform duration-300",
           isOpen && "rotate-180"
         )}
       />
