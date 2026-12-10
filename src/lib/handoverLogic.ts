@@ -22,6 +22,42 @@ export interface PublicItemProjection {
   updatedAt: string;
 }
 
+export type DbSyncState = "idle" | "connecting" | "synced" | "error";
+export type RealtimeState = "idle" | "connecting" | "subscribed" | "disconnected";
+export type DerivedSyncStatus = "local" | "connecting" | "live" | "degraded";
+
+export const INSTITUTIONAL_EMAIL_DOMAIN = "@rnsit.ac.in";
+
+/**
+ * Enforces RNSIT institutional email domain for new account registrations.
+ */
+export function isInstitutionalEmail(email: string): boolean {
+  const clean = email.trim().toLowerCase();
+  return /^[^\s@]+@rnsit\.ac\.in$/i.test(clean);
+}
+
+/**
+ * Separates database query sync state from Realtime WebSocket subscription state.
+ * Only reports `"live"` after BOTH database reads succeed AND Realtime confirms `SUBSCRIBED`.
+ */
+export function deriveSyncStatus(params: {
+  isSupabaseConfigured: boolean;
+  dbSyncState: DbSyncState;
+  realtimeState: RealtimeState;
+}): DerivedSyncStatus {
+  if (!params.isSupabaseConfigured) return "local";
+  if (params.dbSyncState === "error" || params.realtimeState === "disconnected") {
+    return "degraded";
+  }
+  if (
+    params.dbSyncState === "synced" &&
+    params.realtimeState === "subscribed"
+  ) {
+    return "live";
+  }
+  return "connecting";
+}
+
 export function projectPublicItem(item: ItemReport): PublicItemProjection {
   return {
     id: item.id,
@@ -222,7 +258,6 @@ export function applyClaimRejection(params: {
       : c
   );
 
-  // Item remains in its open status; only clear unreturned handover pointer if this claim held it
   const updatedItems = items.map((item) =>
     item.id === target.itemId &&
     item.handoverRecord?.approvedClaimId === claimId &&

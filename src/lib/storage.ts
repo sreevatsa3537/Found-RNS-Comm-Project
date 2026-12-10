@@ -58,15 +58,38 @@ export function validateItemPhotoFile(
 }
 
 /**
+ * Extracts the bucket-relative object path from a Supabase Storage public URL
+ * for `item-photos` so orphaned or withdrawn photos can be deleted cleanly.
+ */
+export function extractStorageObjectPath(
+  publicUrl: string | undefined | null
+): string | null {
+  if (!publicUrl || isDataUri(publicUrl)) return null;
+  const marker = `/storage/v1/object/public/${ITEM_PHOTOS_BUCKET}/`;
+  const idx = publicUrl.indexOf(marker);
+  if (idx === -1) return null;
+  const rawPath = publicUrl.slice(idx + marker.length).split(/[?#]/)[0];
+  if (!rawPath) return null;
+  try {
+    return decodeURIComponent(rawPath);
+  } catch {
+    return rawPath;
+  }
+}
+
+/**
  * Uploads a validated public preview photo to Supabase Storage under
  * `${userId}/${itemId}-${timestamp}.${ext}`.
- * Never stores Base64 Data URLs in PostgreSQL.
+ * Returns `objectPath` alongside `publicUrl` so failed report RPCs can clean up.
  */
 export async function uploadPublicItemPhoto(params: {
   file: File;
   userId: string;
   itemId: string;
-}): Promise<{ ok: true; publicUrl: string } | { ok: false; error: string }> {
+}): Promise<
+  | { ok: true; publicUrl: string; objectPath: string }
+  | { ok: false; error: string }
+> {
   const validation = validateItemPhotoFile(params.file);
   if (!validation.ok) return validation;
 
@@ -101,11 +124,33 @@ export async function uploadPublicItemPhoto(params: {
     .getPublicUrl(objectPath);
 
   if (!data?.publicUrl || isDataUri(data.publicUrl)) {
+    await deletePublicItemPhoto(objectPath);
     return {
       ok: false,
       error: "Storage upload succeeded but did not return a valid public URL.",
     };
   }
 
-  return { ok: true, publicUrl: data.publicUrl };
+  return { ok: true, publicUrl: data.publicUrl, objectPath };
+}
+
+/**
+ * Removes an object from the `item-photos` bucket (used on failed report RPC
+ * rollback or when a report is closed/withdrawn).
+ */
+export async function deletePublicItemPhoto(
+  objectPath: string | null | undefined
+): Promise<{ ok: boolean; error?: string }> {
+  if (!objectPath) return { ok: true };
+  const client = supabase;
+  if (!client) return { ok: true };
+
+  const { error } = await client.storage
+    .from(ITEM_PHOTOS_BUCKET)
+    .remove([objectPath]);
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
 }

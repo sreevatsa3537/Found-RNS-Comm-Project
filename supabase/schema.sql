@@ -1,13 +1,17 @@
 -- =============================================================================
 -- FOUND — RNS Institute of Technology (RNSIT), Bengaluru
 -- Supabase PostgreSQL Schema, Strict Row-Level Security (RLS),
--- Trusted Audit RPCs, Two-Step Handover Integrity & Storage Policies
+-- Trusted Audit RPCs, Public Realtime Feed, Two-Step Handover & Storage Policies
 -- =============================================================================
 -- Security & Integrity Guarantees Enforced at the Database Layer:
 --   1. Public Privacy Separation:
 --      - `public.public_items` view exposes ONLY the 14 public-safe columns
 --        needed for Explore and Item Detail (no reporter_id, reporter_name,
 --        private_details, custodian_holder, suspicious_flag, or handover_record).
+--      - `public.public_item_events` broadcasts minimal zero-PII change pings
+--        (`item_id`, `event_type`, `status`) so unrelated students and guests
+--        receive live cross-device Realtime updates without relaxing RLS on
+--        `public.items`.
 --      - Direct `SELECT` on `public.items` is restricted to the reporter or staff.
 --      - `public.item_private_proofs` isolates `private_details` (reporter/staff).
 --      - `public.item_internal_records` isolates `reporter_name`,
@@ -26,15 +30,18 @@
 --        `approvedClaimId`, checks PIN server-side, marks item `Returned`, and
 --        atomically rejects/invalidates competing claims.
 --      - `BEFORE UPDATE` trigger blocks any direct status='Returned' bypass.
---   4. Trusted Audit Trail & Auth Governance:
+--   4. Institutional Auth & Trusted Audit Trail:
+--      - Signups are restricted to `@rnsit.ac.in` addresses at the database layer;
+--        `verified_email` requires actual `auth.users.email_confirmed_at`.
 --      - `audit_log` has NO direct client INSERT/UPDATE/DELETE RLS policies;
 --        every audit entry is generated inside `SECURITY DEFINER` RPCs using
---        the authenticated `public.profiles.role` (never client-supplied data).
---      - `verified_email` requires actual `auth.users.email_confirmed_at`.
---   5. Safe Media Uploads:
+--        the authenticated `public.profiles.role`.
+--   5. Safe Media Uploads & Cleanup:
 --      - `items.photo_url` rejects Base64 `data:` URIs at the DB layer.
 --      - Supabase Storage bucket `item-photos` enforces 3 MB max size,
 --        JPEG/PNG/WebP MIME allowlist, and user-folder ownership RLS.
+--      - Withdrawing a report clears `photo_url` and returns the removed URL so
+--        the client can remove the Storage object.
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
@@ -91,11 +98,11 @@ END $$;
 -- 2. Tables
 -- -----------------------------------------------------------------------------
 
--- 2a. Campus Profiles (linked to Supabase Auth)
+-- 2a. Campus Profiles (linked to Supabase Auth; institutional @rnsit.ac.in domain enforced)
 CREATE TABLE IF NOT EXISTS public.profiles (
   id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   name text NOT NULL,
-  email text NOT NULL UNIQUE,
+  email text NOT NULL UNIQUE CHECK (lower(email) LIKE '%@rnsit.ac.in'),
   usn_or_dept text NOT NULL DEFAULT 'RNSIT Campus Member',
   role public.user_role NOT NULL DEFAULT 'student',
   verified_email boolean NOT NULL DEFAULT false,
@@ -126,7 +133,18 @@ CREATE TABLE IF NOT EXISTS public.items (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 2c. Internal Custody, Moderation & Handover Metadata (NEVER exposed publicly)
+-- 2c. Public Zero-PII Event Feed for Cross-Device Realtime Updates
+--     Written exclusively by DB trigger on `public.items`. Contains NO reporter_id,
+--     private_details, moderation flags, or handover metadata.
+CREATE TABLE IF NOT EXISTS public.public_item_events (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  item_id text NOT NULL,
+  event_type text NOT NULL CHECK (event_type IN ('INSERT', 'UPDATE', 'DELETE')),
+  status public.item_status NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- 2d. Internal Custody, Moderation & Handover Metadata (NEVER exposed publicly)
 CREATE TABLE IF NOT EXISTS public.item_internal_records (
   item_id text PRIMARY KEY REFERENCES public.items(id) ON DELETE CASCADE,
   reporter_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
@@ -137,7 +155,7 @@ CREATE TABLE IF NOT EXISTS public.item_internal_records (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 2d. Sealed Private Ownership Proofs (isolated table for strict privacy)
+-- 2e. Sealed Private Ownership Proofs (isolated table for strict privacy)
 CREATE TABLE IF NOT EXISTS public.item_private_proofs (
   item_id text PRIMARY KEY REFERENCES public.items(id) ON DELETE CASCADE,
   reporter_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
@@ -145,7 +163,7 @@ CREATE TABLE IF NOT EXISTS public.item_private_proofs (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 2e. Ownership Claims (private_evidence + handover_pin protected via strict RLS)
+-- 2f. Ownership Claims (private_evidence + handover_pin protected via strict RLS)
 CREATE TABLE IF NOT EXISTS public.claims (
   id text PRIMARY KEY,
   item_id text NOT NULL REFERENCES public.items(id) ON DELETE CASCADE,
@@ -163,7 +181,7 @@ CREATE TABLE IF NOT EXISTS public.claims (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 2f. Immutable Audit Trail
+-- 2g. Immutable Audit Trail
 CREATE TABLE IF NOT EXISTS public.audit_log (
   id text PRIMARY KEY,
   timestamp timestamptz NOT NULL DEFAULT now(),
@@ -175,7 +193,7 @@ CREATE TABLE IF NOT EXISTS public.audit_log (
   summary text NOT NULL
 );
 
--- 2g. User Notifications
+-- 2h. User Notifications
 CREATE TABLE IF NOT EXISTS public.notifications (
   id text PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -216,6 +234,7 @@ CREATE INDEX IF NOT EXISTS idx_items_type_status ON public.items (type, status);
 CREATE INDEX IF NOT EXISTS idx_items_location ON public.items (location);
 CREATE INDEX IF NOT EXISTS idx_items_category ON public.items (category);
 CREATE INDEX IF NOT EXISTS idx_items_reporter ON public.items (reporter_id);
+CREATE INDEX IF NOT EXISTS idx_public_events_created ON public.public_item_events (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_internal_reporter ON public.item_internal_records (reporter_id);
 CREATE INDEX IF NOT EXISTS idx_claims_item ON public.claims (item_id);
 CREATE INDEX IF NOT EXISTS idx_claims_claimant ON public.claims (claimant_id);
@@ -298,8 +317,41 @@ CREATE TRIGGER trg_claims_updated_at
   BEFORE UPDATE ON public.claims
   FOR EACH ROW EXECUTE FUNCTION public.touch_updated_at();
 
--- Auto-provision profile on Supabase Auth signup (ALWAYS defaults to 'student';
--- verified_email requires actual Supabase email confirmation timestamp)
+-- Emit a minimal, zero-PII public change event whenever `public.items` changes
+-- so all connected students & guests receive live Realtime refreshes safely.
+CREATE OR REPLACE FUNCTION public.emit_public_item_event()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    INSERT INTO public.public_item_events (item_id, event_type, status)
+    VALUES (OLD.id, 'DELETE', OLD.status);
+    RETURN OLD;
+  END IF;
+
+  INSERT INTO public.public_item_events (item_id, event_type, status)
+  VALUES (NEW.id, TG_OP, NEW.status);
+
+  -- Keep event log bounded by pruning entries older than 7 days
+  DELETE FROM public.public_item_events
+  WHERE created_at < now() - interval '7 days';
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_emit_public_item_event ON public.items;
+CREATE TRIGGER trg_emit_public_item_event
+  AFTER INSERT OR UPDATE OR DELETE ON public.items
+  FOR EACH ROW EXECUTE FUNCTION public.emit_public_item_event();
+
+-- Auto-provision profile on Supabase Auth signup:
+--   1. Rejects non-@rnsit.ac.in institutional emails at the database layer.
+--   2. ALWAYS defaults role to 'student'.
+--   3. Sets verified_email ONLY from actual auth.users.email_confirmed_at.
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -307,7 +359,7 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  v_email text := lower(COALESCE(NEW.email, ''));
+  v_email text := lower(trim(COALESCE(NEW.email, '')));
   v_name text := COALESCE(
     NULLIF(trim(NEW.raw_user_meta_data ->> 'name'), ''),
     split_part(v_email, '@', 1),
@@ -317,8 +369,14 @@ DECLARE
     NULLIF(trim(NEW.raw_user_meta_data ->> 'usn_or_dept'), ''),
     'RNSIT Campus Member'
   );
-  v_confirmed boolean := NEW.email_confirmed_at IS NOT NULL AND v_email LIKE '%@rnsit.ac.in';
+  v_confirmed boolean;
 BEGIN
+  IF v_email NOT LIKE '%@rnsit.ac.in' THEN
+    RAISE EXCEPTION 'Registration is restricted to institutional @rnsit.ac.in email addresses.';
+  END IF;
+
+  v_confirmed := NEW.email_confirmed_at IS NOT NULL;
+
   INSERT INTO public.profiles (id, name, email, usn_or_dept, role, verified_email)
   VALUES (
     NEW.id,
@@ -459,13 +517,14 @@ CREATE TRIGGER trg_guard_notification_updates
 
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.public_item_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.item_internal_records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.item_private_proofs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.claims ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 
--- Restrict direct anon access to base tables (anon reads public_items view only)
+-- Restrict direct anon access to base tables (anon reads public_items view & public_item_events only)
 REVOKE ALL ON public.items FROM anon;
 REVOKE ALL ON public.item_internal_records FROM anon;
 REVOKE ALL ON public.item_private_proofs FROM anon;
@@ -473,6 +532,15 @@ REVOKE ALL ON public.claims FROM anon;
 REVOKE ALL ON public.audit_log FROM anon;
 REVOKE ALL ON public.notifications FROM anon;
 REVOKE ALL ON public.profiles FROM anon;
+
+REVOKE ALL ON public.public_item_events FROM PUBLIC;
+GRANT SELECT ON public.public_item_events TO anon, authenticated;
+
+-- ---- public_item_events (READ-ONLY public change pings; trigger-written only) ----
+DROP POLICY IF EXISTS "public_item_events_read_all" ON public.public_item_events;
+CREATE POLICY "public_item_events_read_all"
+  ON public.public_item_events FOR SELECT
+  USING (true);
 
 -- ---- profiles ----
 DROP POLICY IF EXISTS "profiles_select_self_or_staff" ON public.profiles;
@@ -775,7 +843,7 @@ BEGIN
 END;
 $$;
 
--- 7c. Audited Report Withdrawal / Closure (Reporter or Staff; blocks withdrawing Returned items)
+-- 7c. Audited Report Withdrawal / Closure (clears public photo_url and returns it for Storage cleanup)
 CREATE OR REPLACE FUNCTION public.withdraw_item_report(
   p_item_id text
 )
@@ -788,6 +856,7 @@ DECLARE
   v_uid uuid := auth.uid();
   v_profile public.profiles%ROWTYPE;
   v_item public.items%ROWTYPE;
+  v_removed_photo_url text;
   v_now timestamptz := now();
 BEGIN
   IF v_uid IS NULL THEN
@@ -812,8 +881,13 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'error', 'A physically returned item cannot be withdrawn.');
   END IF;
 
+  v_removed_photo_url := v_item.photo_url;
+
   UPDATE public.items
-  SET status = 'Closed/Withdrawn', updated_at = v_now
+  SET
+    status = 'Closed/Withdrawn',
+    photo_url = NULL,
+    updated_at = v_now
   WHERE id = p_item_id;
 
   INSERT INTO public.audit_log (id, actor_id, actor_name, actor_role, action, target_id, summary)
@@ -827,7 +901,7 @@ BEGIN
     format('Closed/withdrew item report %s.', p_item_id)
   );
 
-  RETURN jsonb_build_object('ok', true);
+  RETURN jsonb_build_object('ok', true, 'removed_photo_url', v_removed_photo_url);
 END;
 $$;
 
@@ -1054,8 +1128,6 @@ END;
 $$;
 
 -- 7h. Step 1 of Two-Step Handover Rule: Approve Claim & Issue Server-Authoritative 6-Digit PIN
---     Locks BOTH the item and the claim; guarantees at most ONE active approved claim per item;
---     NEVER transitions `items.status` to `Returned`.
 CREATE OR REPLACE FUNCTION public.approve_claim_for_handover(
   p_claim_id text,
   p_handover_desk text,
@@ -1087,7 +1159,6 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'error', 'Claim not found.');
   END IF;
 
-  -- Lock the associated item FIRST to serialize concurrent approvals & returns
   SELECT * INTO v_item FROM public.items WHERE id = v_claim.item_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'error', 'Associated item report not found.');
@@ -1105,7 +1176,6 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'error', 'Claim is already finalized.');
   END IF;
 
-  -- Enforce strictly ONE active approved claim per item
   SELECT id INTO v_existing_approved_id
   FROM public.claims
   WHERE item_id = v_claim.item_id
@@ -1120,7 +1190,6 @@ BEGIN
     );
   END IF;
 
-  -- Server-authoritative 6-digit PIN generation
   v_pin := (100000 + (abs(('x' || substr(md5(gen_random_uuid()::text || clock_timestamp()::text), 1, 8))::bit(32)::int) % 900000))::text;
   v_desk := COALESCE(NULLIF(trim(p_handover_desk), ''), 'Main Gate Security Office');
   v_note := COALESCE(NULLIF(trim(p_review_note), ''), 'Ownership evidence verified.');
@@ -1135,7 +1204,6 @@ BEGIN
     updated_at = v_now
   WHERE id = p_claim_id;
 
-  -- Record approval metadata in internal custody table WITHOUT setting items.status = 'Returned'
   INSERT INTO public.item_internal_records (
     item_id, reporter_id, reporter_name, custodian_holder, handover_record, updated_at
   )
@@ -1196,9 +1264,6 @@ END;
 $$;
 
 -- 7i. Step 2 of Two-Step Handover Rule: Verify PIN & Confirm Physical Return
---     ONLY this RPC can set `items.status = 'Returned'`.
---     Verifies item is not already Returned, verifies claim matches approvedClaimId,
---     and atomically invalidates/resolves all competing claims on the same item.
 CREATE OR REPLACE FUNCTION public.confirm_physical_handover(
   p_claim_id text,
   p_entered_pin text
@@ -1229,7 +1294,6 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'error', 'Claim must be Approved for Handover first.');
   END IF;
 
-  -- Lock the item and its internal custody record
   SELECT * INTO v_item FROM public.items WHERE id = v_claim.item_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'error', 'Associated item report not found.');
@@ -1266,7 +1330,6 @@ BEGIN
     'Main Gate Security Office'
   );
 
-  -- Authorize the trigger strictly for this transaction
   PERFORM set_config('app.handover_rpc', 'confirmed', true);
 
   UPDATE public.items
@@ -1289,7 +1352,6 @@ BEGIN
     updated_at = v_now
   WHERE item_id = v_claim.item_id;
 
-  -- Invalidate / resolve all competing open claims on this item
   FOR v_competing IN
     SELECT id, claimant_id
     FROM public.claims
@@ -1339,7 +1401,7 @@ BEGIN
 END;
 $$;
 
--- 7j. Reject Claim (keeps item report open for independent valid claims; clears approval if rejecting an approved claim)
+-- 7j. Reject Claim (keeps item report open for independent valid claims)
 CREATE OR REPLACE FUNCTION public.reject_claim(
   p_claim_id text,
   p_review_note text DEFAULT ''
@@ -1380,7 +1442,6 @@ BEGIN
     updated_at = v_now
   WHERE id = p_claim_id;
 
-  -- If this claim was previously approved for handover, clear the item's active handover approval pointer
   UPDATE public.item_internal_records
   SET handover_record = NULL, updated_at = v_now
   WHERE item_id = v_claim.item_id
@@ -1486,8 +1547,6 @@ GRANT EXECUTE ON FUNCTION public.assign_user_role(uuid, public.user_role) TO aut
 -- -----------------------------------------------------------------------------
 -- 8. Supabase Storage Bucket & Policies (Public Safe Previews ONLY)
 -- -----------------------------------------------------------------------------
--- Enforces 3 MB max file size and image/jpeg, image/png, image/webp MIME types.
--- Private ownership evidence is NEVER uploaded to this public bucket.
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES (
   'item-photos',
@@ -1531,14 +1590,19 @@ CREATE POLICY "item_photos_owner_or_staff_delete"
 -- -----------------------------------------------------------------------------
 -- 9. Supabase Realtime Publication
 -- -----------------------------------------------------------------------------
--- `item_private_proofs` and `item_internal_records` are intentionally EXCLUDED
--- from Realtime broadcasts so sealed clues and moderation metadata never travel
--- over WebSocket streams.
+-- `public_item_events` broadcasts safe zero-PII item changes to ALL sessions
+-- (including unrelated students & guests). `claims`, `audit_log`, and
+-- `notifications` remain RLS-filtered per authenticated user/staff.
+-- `items`, `item_private_proofs`, and `item_internal_records` are NOT broadcast.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
     BEGIN
-      ALTER PUBLICATION supabase_realtime ADD TABLE public.items;
+      ALTER PUBLICATION supabase_realtime DROP TABLE public.items;
+    EXCEPTION WHEN undefined_object THEN NULL;
+    END;
+    BEGIN
+      ALTER PUBLICATION supabase_realtime ADD TABLE public.public_item_events;
     EXCEPTION WHEN duplicate_object THEN NULL;
     END;
     BEGIN
